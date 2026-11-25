@@ -3,156 +3,95 @@ name: ue-content-import-organize
 description: Bring external files into the project, find and inspect existing assets, batch-rename or relocate them, enforce a naming convention, trace dependencies and referencers, clean up redirectors, migrate assets with their dependencies to another project, and read or edit DataTable rows (数据表、配置表). Use when the user wants files imported, the content folder tidied or restructured, names normalised, "what uses this" answered, assets moved to another project, or values in a DataTable changed (改表里的数值、加一行、删行). Do not use for placing things in the level, or for editing a material's node graph.
 ---
 
-# Content import and organisation
+# 内容导入与整理
 
-Verified against UE 5.5.4 with UnrealAgentLink by running the whole job end to end:
-import three textures → find them → inspect → rename to a convention → audit → clean up.
+已在 UE 5.5.4 + UnrealAgentLink 上验证，完整走通了整个流程：
+导入三张贴图 → 查找 → 检查 → 按规范重命名 → 审计 → 清理。
 
-## Before you start: get real paths, never guessed ones
+## 开始之前：使用真实路径，不要猜
 
-`ue_content_import` needs **absolute file paths**, and a wrong one fails the whole call.
-Three ways to get them, in order of preference:
+`ue_content_import` 需要**绝对文件路径**，路径有一个错就会让整个调用失败。
+获取路径有三种方式，按优先级排列：
 
-- **On disk** — `list_local_dir` for one folder, `find_local_files` with a glob
-  (`**/*.fbx`) when the files could be at any depth. "把 D:/Downloads/kit 里的都导进来"
-  starts here: list it, show the user what you found, then import.
-- **In the box's asset library** — `search_assets` first, take `real_path` from each result.
-- **Neither** — ask the user for the paths. Do not guess filenames from a folder's name.
+- **磁盘上**：单个文件夹用 `list_local_dir`；文件可能在任意深度时用 `find_local_files` 加 glob（`**/*.fbx`）。「把 D:/Downloads/kit 里的都导进来」从这里开始：先列出来，把找到的内容给用户看，再导入。
+- **盒子的资产库里**：先 `search_assets`，从每条结果里取 `real_path`。
+- **都不是**：向用户要路径。不要根据文件夹名猜文件名。
 
-## Import does more than you asked
+## 导入做的比你要求的更多
 
-Importing image files also **auto-generates PBR material instances** from them. Three textures
-came back as five assets: the three textures plus `MI_wood_Mat` and `MI_rock_Mat`, each flagged
-`auto_generated: true`.
+导入图片文件时，还会**自动用它们生成 PBR material instance**。三张贴图返回了五个资产：三张贴图加上 `MI_wood_Mat` 和 `MI_rock_Mat`，后两者都标记了 `auto_generated: true`。
 
-Always compare `imported_count` against `requested_count` and tell the user what extra assets
-appeared. They will otherwise find material instances in their project that they never asked
-for and have no idea where they came from.
+始终对比 `imported_count` 与 `requested_count`，并告诉用户多出了哪些资产。否则他们会在项目里发现自己没要过的 material instance，并且不知道它们从哪来。
 
-Naming matters at import time: the texture type is guessed **from the filename alone**. A file
-named `*_normal.png` becomes a normal map (`TC_Normalmap` / BC5 / sRGB off); a name it cannot
-classify keeps whatever the engine chose — usually sRGB on. The receipt's `texture_setup` lists,
-per texture, the type it was read as and the `srgb` / `compression` it ended up with. Say so
-before importing badly named files, and check that list afterwards — see _After importing:
-acceptance checks_.
+命名在导入时就有影响：贴图类型**仅从文件名猜测**。名为 `*_normal.png` 的文件会成为法线贴图（`TC_Normalmap` / BC5 / sRGB 关闭）；无法分类的名称保持引擎的选择，通常是 sRGB 开启。回执中的 `texture_setup` 按贴图列出它被识别成的类型，以及最终的 `srgb` / `compression`。导入命名不规范的文件之前先说明这一点，导入后检查那份列表，见_导入之后：验收检查_。
 
-Check `saved_count` too. It should equal the number of assets imported; a `save_warning` means
-some assets exist only in the current editor session and will be lost when the user closes UE.
+也要检查 `saved_count`。它应该等于导入的资产数量；出现 `save_warning` 意味着有些资产只存在于当前编辑器会话中，用户关闭 UE 时会丢失。
 
-**Name them on the way in, not afterwards.** `asset_names` takes a per-file map —
-`{ "hero.fbx": "SK_Hero", "wood_color.png": "T_Wood_D" }` — and the rename happens while the
-asset is brand new and nothing references it yet, so it leaves no redirectors. Renaming later
-with `ue_content_move` rewrites every referencer but leaves a redirector behind at each old
-path — cleaning those up is a separate `ue_fixup_redirectors` step. A name already taken is **skipped**, not forced: the asset keeps its
-original name and the reply carries `rename_failed` plus a line in the message — read it, do
-not assume the name you asked for is the name you got. Only rename when the user asked for a
-convention; they may be looking for the file under its original name.
+**在导入时命名，不要事后再改。** `asset_names` 接受按文件的映射，`{ "hero.fbx": "SK_Hero", "wood_color.png": "T_Wood_D" }`，重命名发生在资产刚创建、还没有任何引用的时候，所以不会留下 redirector。之后用 `ue_content_move` 重命名会改写所有 referencer，但会在每个旧路径留下一个 redirector，清理它们是单独的 `ue_fixup_redirectors` 步骤。已被占用的名称会被**跳过**，不会强行使用：资产保留原名，回复里带有 `rename_failed` 以及消息里的一行说明，要读它，不要假设得到的就是你要的名字。只有当用户要求按某种规范命名时才重命名，他们可能正在用原文件名找这个文件。
 
-**Scale is a parameter, not a fact of life.** Meshes come in at the format's default: OBJ ×100
-(the format carries no unit, so the plugin assumes metres), glTF/GLB and FBX ×1 (the engine
-already converts metres to centimetres for glTF, and FBX carries its own units). When a model
-lands a hundred times too small or too large, re-import it with `scale` set — do not tell the
-user to go fix Build Scale in the editor themselves.
+**缩放是参数，不是定数。** Mesh 按格式的默认值导入：OBJ ×100（该格式没有单位，所以插件假定为米），glTF/GLB 和 FBX ×1（引擎已经对 glTF 做了米到厘米的转换，FBX 自带单位）。模型导入后小了一百倍或大了一百倍时，设置 `scale` 重新导入，不要让用户自己去编辑器里改 Build Scale。
 
-## After importing: acceptance checks
+## 导入之后：验收检查
 
-`imported_count` proves the files went in, not that they are usable. Before reporting success,
-read back what the engine actually made. Read `import_messages` (the importer's own warnings and
-errors) before calling an import clean; if the reply has no such field (older plugin), check
-`ue_message_log` (`action: "list"`, then the import-related category) when anything looks off.
+`imported_count` 只能证明文件进来了，不能证明它们可用。报告成功之前，读回引擎实际生成了什么。在认定导入干净之前，先读 `import_messages`（导入器自己的警告和错误）；如果回复里没有这个字段（旧版插件），发现异常时检查 `ue_message_log`（`action: "list"`，然后看与导入相关的分类）。
 
-**Meshes — one `mesh_describe` per mesh**, then compare against what the asset is:
+**Mesh：每个 mesh 调一次 `mesh_describe`**，然后与资产应有的样子对比：
 
-| Check | Read | Wrong looks like | Fix |
+| 检查项 | 读取 | 错误的表现 | 修复 |
 |---|---|---|---|
-| Real-world size | `bounds.size` (cm) | a chair 0.9 cm or 9000 cm tall | re-import with `scale` |
-| Up axis | which `bounds` axis is longest | a door lying flat (Z smallest) | fix in the DCC, re-export |
-| Pivot | origin line (centred / on base / at corner) | floor prop pivoting from its middle | DCC (`blender-ue-pipeline`) — do not compensate on every actor |
-| Collision | ⚠️ no collision / primitive count | player walks through it | `mesh_optimize` `collision` (box for crates, convex for concave shapes) |
-| Lightmap UV | ⚠️ invalid lightmap index | dark blotches after a lighting build | only matters with baked lighting; Lumen-only projects can skip |
-| Nanite / LODs | `nanite`, per-LOD source and triangles | dense non-Nanite mesh with one LOD | see below |
-| Materials | every slot has a material | Legacy Phong parent, empty slots | see _Third-party packs_ |
+| 真实尺寸 | `bounds.size`（cm） | 椅子高 0.9 cm 或 9000 cm | 用 `scale` 重新导入 |
+| 朝上轴 | `bounds` 哪个轴最长 | 门平躺着（Z 最小） | 在 DCC 里修正后重新导出 |
+| Pivot | origin 那一行（居中 / 在底部 / 在角上） | 地面道具以中心为轴 | 在 DCC 里改（`blender-ue-pipeline`），不要在每个 Actor 上补偿 |
+| 碰撞 | ⚠️ no collision / primitive 数量 | 玩家穿过去 | `mesh_optimize` 的 `collision`（箱子用 box，凹形用 convex） |
+| Lightmap UV | ⚠️ invalid lightmap index | 构建光照后出现暗斑 | 只对烘焙光照有影响；纯 Lumen 项目可以跳过 |
+| Nanite / LOD | `nanite`、每个 LOD 的来源和三角面数 | 高面数的非 Nanite mesh 只有一个 LOD | 见下文 |
+| 材质 | 每个 slot 都有材质 | Legacy Phong 父材质、空 slot | 见_第三方资源包_ |
 
-`index_valid` only says the lightmap channel exists; overlapping lightmap UVs show up as
-lighting-build warnings, not here. Nanite: opaque, dense static meshes on a desktop/console
-project should have it on (`ue_content_set_properties`, `"NaniteSettings.bEnabled": true`) —
-then judge cost by Nanite, not by the raw triangle count. Translucent
-materials and mobile targets keep classic LODs; add auto LODs (`mesh_optimize` `lods`) before anyone
-decimates LOD0.
-Skeletal meshes: confirm `skeleton` is the one the user's animations use and that a physics
-asset exists.
+`index_valid` 只说明 lightmap 通道存在；lightmap UV 重叠会表现为构建光照时的警告，不会出现在这里。Nanite：桌面/主机项目中，不透明的高面数静态 mesh 应当开启（`ue_content_set_properties`，`"NaniteSettings.bEnabled": true`），之后用 Nanite 而不是原始三角面数来判断开销。半透明材质和移动平台保留传统 LOD；在任何人去精简 LOD0 之前，先加自动 LOD（`mesh_optimize` 的 `lods`）。
+Skeletal mesh：确认 `skeleton` 是用户的动画所用的那一个，并且存在 physics asset。
 
-**Textures — `ue_content_describe` per texture**, compare `srgb` and `compression`:
+**贴图：对每张贴图调用 `ue_content_describe`**，对比 `srgb` 和 `compression`：
 
-| Texture | `srgb` | `compression` |
+| 贴图 | `srgb` | `compression` |
 |---|---|---|
-| Base colour, emissive | true | `TC_Default` |
-| Normal | false | `TC_Normalmap` |
-| Single-channel roughness / metallic / AO / height | false | `TC_Masks` (HDR sources keep `TC_HDR*`) |
-| Packed ORM / ARM / RMA / MRA / mask | false | `TC_Masks` |
+| 基础色、自发光 | true | `TC_Default` |
+| 法线 | false | `TC_Normalmap` |
+| 单通道 roughness / metallic / AO / height | false | `TC_Masks`（HDR 来源保持 `TC_HDR*`） |
+| 打包的 ORM / ARM / RMA / MRA / mask | false | `TC_Masks` |
 
-`texture_setup` already shows these per texture; `ue_content_describe` is for textures imported
-earlier or by hand. What the filename guess handles, and where it stops:
+`texture_setup` 已经按贴图显示了这些；`ue_content_describe` 用于更早导入或手动导入的贴图。文件名猜测能处理什么，又在哪里停止：
 
-- **Packed masks** are recognised only when the type word ends the name (`T_Rock_ORM`, not
-  `T_Arm_BaseColor`). The receipt gives `channels` for ORM/ARM (R = AO, G = roughness, B =
-  metallic), RMA and MRA; plain `_Mask` has no known order — ask. Packed masks are **not wired**
-  into the auto-generated instance (its master has no per-channel inputs); wiring one is a
-  material job.
-- **`bump`** is read as height, not as a normal map.
-- **Green flip** happens only when the name says `gl` / `opengl` as a word (`flip_reason` says
-  which). OpenGL normal maps without that marker (Blender, many free or AI sources) are not
-  flipped and render with bumps pushed in: ask where the maps came from, or have the user look at
-  a lit surface, before flipping by hand.
+- **打包的 mask** 只有当类型词在名称末尾时才会被识别（`T_Rock_ORM`，不是 `T_Arm_BaseColor`）。回执会给出 ORM/ARM 的 `channels`（R = AO、G = roughness、B = metallic）、RMA 和 MRA；单纯的 `_Mask` 没有已知顺序，需要询问。打包的 mask **不会接线**到自动生成的 instance 里（它的母材质没有按通道的输入）；接线属于材质工作。
+- **`bump`** 被当作高度图，而不是法线贴图。
+- **绿通道翻转**只有当名称中以单词形式出现 `gl` / `opengl` 时才会发生（`flip_reason` 会说明原因）。没有该标记的 OpenGL 法线贴图（Blender、许多免费或 AI 来源）不会被翻转，渲染时凹凸是反的：手动翻转之前，先问清贴图来源，或让用户看一个受光表面。
 
-Fix anything else with `ue_content_set_properties`; its receipt reads every value back
-(flip included), and it saves by default:
+其他问题用 `ue_content_set_properties` 修复；它的回执会读回每个值（包括翻转），并且默认会保存：
 
 ```json
 { "asset_path": "/Game/Imported/rock/T_Rock_ORM",
   "properties": { "SRGB": false, "CompressionSettings": "TC_Masks" } }
 ```
 
-An OpenGL normal map instead: `{ "bFlipGreenChannel": true }`.
+如果是 OpenGL 法线贴图：`{ "bFlipGreenChannel": true }`。
 
-Then check the material: `material_describe` the auto-generated instance; each `texture_setup`
-entry names the material parameter its texture went into. A texture that landed in the wrong parameter
-(an older plugin put `bump` images in Normal) goes back to a flat normal with
-`material_set_param` and `/Engine/EngineMaterials/DefaultNormal` (it cannot clear a texture
-parameter).
+然后检查材质：对自动生成的 instance 调用 `material_describe`；每条 `texture_setup` 记录都会写明贴图进入了哪个材质参数。贴图进错参数的情况（旧版插件曾把 `bump` 图放进 Normal），用 `material_set_param` 和 `/Engine/EngineMaterials/DefaultNormal` 改回平的法线（它无法清除贴图参数）。
 
-## Same-named textures inside meshes silently overwrite each other
+## Mesh 内部同名的贴图会悄悄互相覆盖
 
-FBX and GLB carry their textures inside the file, and the names are whatever the author chose —
-AI-generated models are almost always `Color`, `Normal`, `Roughness`, `Metallic`. Import two such
-models into one folder and the engine behaves **asymmetrically**: the meshes get deduplicated
-(`model` → `model_1`), the textures do not. The second file's textures are skipped without an
-error because the target names already exist, so every model's material points at the _first_
-model's textures. Different UV layouts then sample the wrong texture and the surfaces render as
-scrambled fragments. `imported_count` still reports success.
+FBX 和 GLB 把贴图放在文件内部，名称由作者随意决定：AI 生成的模型几乎总是 `Color`、`Normal`、`Roughness`、`Metallic`。把两个这样的模型导入同一个文件夹，引擎的行为是**不对称的**：mesh 会去重（`model` → `model_1`），贴图不会。第二个文件的贴图会因为目标名称已存在而被跳过且不报错，所以每个模型的材质都指向_第一个_模型的贴图。不同的 UV 布局会采样到错误的贴图，表面渲染成杂乱的碎片。`imported_count` 仍然报告成功。
 
-`isolate` defaults to `auto`, which puts each mesh file in its own subfolder whenever there is
-risk — two or more mesh files in one call, or a destination folder that already has assets in it.
-So the normal case is handled and you do not pass the parameter. Two things you still owe the
-user:
+`isolate` 默认为 `auto`，只要有风险，就会把每个 mesh 文件放进自己的子文件夹：一次调用中有两个或更多 mesh 文件，或者目标文件夹里已有资产。所以常规情况已被处理，不需要传这个参数。你仍然需要对用户做两件事：
 
-- Read `isolated` in the response. The assets are in `<destination_path>/<filename>/`, not
-  directly in `destination_path` — say so, and use those paths for anything downstream.
-- Treat `reuse_warning` as a failure even though `ok` is true. It means textures were reused
-  rather than created; re-import with `isolate: "always"` or a fresh `destination_path`.
+- 读取回复中的 `isolated`。资产在 `<destination_path>/<filename>/` 里，不直接在 `destination_path` 下，要说明这一点，并在后续操作中使用这些路径。
+- 即使 `ok` 为 true，也要把 `reuse_warning` 视为失败。它表示贴图被复用而不是新建；用 `isolate: "always"` 或全新的 `destination_path` 重新导入。
 
-Pass `isolate: "never"` only when the user explicitly wants everything flat in one folder and
-accepts that same-named textures will collide.
+只有当用户明确要求所有东西平铺在一个文件夹里，并接受同名贴图会冲突时，才传 `isolate: "never"`。
 
-## Third-party packs: the materials usually arrive broken
+## 第三方资源包：材质通常是坏的
 
-An FBX pack imports "successfully" and the meshes render as red/blue/green candy. That is not a
-failed import — it is the normal outcome. The FBX material definitions are Phong, which the
-engine cannot represent, so it parents every material instance to
-`FBXLegacyPhongSurfaceMaterial` (a placeholder) and leaves the PBR textures **imported but
-unreferenced**. Nothing in the import response says this.
+FBX 资源包「成功」导入后，mesh 却渲染成红/蓝/绿的糖果色。这不是导入失败，而是正常结果。FBX 的材质定义是 Phong，引擎无法表示，所以它把每个 material instance 的父材质设为 `FBXLegacyPhongSurfaceMaterial`（一个占位材质），而 PBR 贴图虽然**已导入但没有被引用**。导入回复里完全没有提到这一点。
 
-Run this after importing any pack you did not author, before telling the user it worked:
+对任何不是你自己制作的资源包，导入之后、告诉用户成功之前，运行这段脚本：
 
 ```python
 import unreal
@@ -177,23 +116,15 @@ output_data = {
 print(output_data)
 ```
 
-`broken_materials` non-empty means the pack needs real materials built by hand —
-`material_create` plus `material_apply_graph` wiring BaseColor / Metallic / Roughness / Normal /
-AO, then `material_apply` onto the slots. Say that to the user before they discover it in the
-viewport; it is a job of its own, not a detail of the import.
+`broken_materials` 非空，意味着这个资源包需要手工制作真正的材质：用 `material_create` 加 `material_apply_graph` 连接 BaseColor / Metallic / Roughness / Normal / AO，然后用 `material_apply` 赋给各 slot。在用户于视口里发现之前就告诉他；这是一项独立的工作，不是导入的细枝末节。
 
-**Material slot names are not a mapping.** Maya exports them as `blinn2`, `blinn3` … which carry
-no meaning at all. Do not guess which texture set belongs to which slot — assign one, look at it,
-then move on. A guessed mapping looks plausible in the content browser and wrong in the game.
+**Material slot 名称不是映射关系。** Maya 导出的名称是 `blinn2`、`blinn3` …… 它们没有任何含义。不要猜哪套贴图属于哪个 slot：赋一个，看效果，再继续下一个。猜出来的映射在 content browser 里看着合理，在游戏里却是错的。
 
-## Geometry you generated yourself
+## 你自己生成的几何体
 
-Writing an OBJ with a script and importing it is a legitimate way to make simple shapes.
-Get the face syntax right or the import can take the whole editor down with it.
+用脚本写一个 OBJ 再导入，是制作简单形体的合理方式。面的语法要写对，否则导入可能连带整个编辑器崩溃。
 
-In `f a/b/c`, the three slots are **vertex / texture coordinate / normal**. The middle slot is
-the UV index — it is not the normal. When the file has normals but no UVs, the middle slot must
-be left empty with a double slash:
+在 `f a/b/c` 里，三个位置依次是 **顶点 / 贴图坐标 / 法线**。中间位置是 UV 索引，不是法线。当文件有法线但没有 UV 时，中间位置必须用双斜杠留空：
 
 ```
 vn 0.0 0.0 1.0
@@ -201,77 +132,47 @@ f 1//1 2//2 3//3      ← correct: vertex // normal
 f 1/1 2/2 3/3         ← wrong: claims UV #1 exists when the file has no 'vt' lines
 ```
 
-The second form crashed UE 5.5 outright on 2026-09-02 — the Interchange OBJ translator indexes
-an empty UV array and the assertion is fatal, so everything unsaved in the editor is lost. The
-plugin now checks OBJ files before handing them over and returns `rejected` with the offending
-line instead of importing, but do not rely on that to catch it: write the file correctly.
+第二种写法在 2026-09-02 让 UE 5.5 直接崩溃：Interchange 的 OBJ translator 访问了空的 UV 数组，断言是致命的，所以编辑器中所有未保存的内容都会丢失。插件现在会在交给引擎之前检查 OBJ 文件，并返回带有问题行的 `rejected` 而不是导入，但不要依赖它来兜底：要把文件写对。
 
-Rules that keep a generated OBJ importable:
+让生成的 OBJ 可导入的规则：
 
-- Indices start at **1**, not 0, and must not exceed the number of `v` / `vt` / `vn` lines.
-- Emit `vt` lines if any face references a UV slot. No UVs at all is fine — use `v//vn`.
-- One `vn` per face corner if you want flat shading; per-vertex normals are averaged and the
-  result stops looking faceted.
-- Units are metres, so the mesh arrives 100× small in UE unless you pass `scale`. The plugin
-  already compensates by default on 5.5+; check the reported size afterwards rather than
-  assuming.
+- 索引从 **1** 开始，不是 0，且不能超过 `v` / `vt` / `vn` 行的数量。
+- 只要有任何面引用了 UV 槽位，就必须输出 `vt` 行。完全没有 UV 也可以，用 `v//vn`。
+- 想要平直着色，每个面角用一个 `vn`；逐顶点法线会被平均，结果就不再有棱面感。
+- 单位是米，所以除非传 `scale`，mesh 进入 UE 后会小 100 倍。插件在 5.5+ 上默认已经补偿；导入后检查报告的尺寸，不要想当然。
 
-**When an import is followed by the connection dropping, do not resend the same file.** A crash
-loop is the failure mode here: the editor dies mid-import, reconnects, and an identical retry
-kills it again. Report what happened and inspect the file first.
+**导入之后连接断开时，不要重发同一个文件。** 这里的失败模式是崩溃循环：编辑器在导入中途死掉，重新连接，一模一样的重试又把它杀掉。先报告发生了什么，并先检查这个文件。
 
-## Just-imported `.uasset` files and the asset registry
+## 刚导入的 `.uasset` 文件与 asset registry
 
-Importing from the box's library (`project_manage` → `import_assets`) **copies packages
-straight into `Content/`** without going through the engine's import API, so a running editor
-does not necessarily know they exist yet. The box now asks the engine to rescan the destination
-folders right after copying and says so in the reply (`🔄 已让引擎重扫…`).
+从盒子的库导入（`project_manage` → `import_assets`）会**把 package 直接复制到 `Content/`**，不经过引擎的导入 API，所以正在运行的编辑器不一定知道它们已存在。盒子现在会在复制后立即要求引擎重新扫描目标文件夹，并在回复里说明（`🔄 已让引擎重扫…`）。
 
-When that line is missing — or says it could not rescan, which is what an older plugin build in
-the user's project gives you — the registry is lagging, and the symptom is nasty because three
-readings disagree: `ue_content_search` reports `找到 0 个匹配的资产（这就是全部）`,
-`ue_content_describe` on a mesh happily lists a material dependency that "does not exist", and
-the scene renders fine. Do not conclude the assets failed to import.
+当这一行缺失，或者说无法重扫（用户项目里是旧版插件时就是这样），registry 就是滞后的，症状很讨厌，因为三种读数互相矛盾：`ue_content_search` 报告 `找到 0 个匹配的资产（这就是全部）`，对 mesh 的 `ue_content_describe` 却列出一个「不存在」的材质依赖，而场景渲染一切正常。不要就此断定资产导入失败。
 
-What to do instead: use the assets **by path** (describe, spawn, apply) — that works regardless
-of the registry — and verify what landed on disk with `find_local_files` over the project's
-`Content/` folder. Tell the user the search index is catching up, not that assets are missing.
+应该这样做：**按路径**使用资产（describe、spawn、apply），不依赖 registry 也能工作，并用 `find_local_files` 在项目的 `Content/` 文件夹里核实磁盘上实际落了什么。告诉用户搜索索引还在追赶，而不是说资产丢了。
 
-## Packs that demand project settings ("缺失项目设置！")
+## 要求项目设置的资源包（「缺失项目设置！」）
 
-Some packs — CitySample vehicles and crowd are the common ones — carry an **asset guideline**:
-a note saying "this project needs virtual textures / 16-bit bone indices / skin cache …". The
-editor checks it every time it loads such an asset and pops "缺失项目设置！" / "Missing Project
-Settings" for each one it is unhappy with. Clicking 忽略 only silences it until the next launch.
+有些资源包（常见的是 CitySample 的车辆和人群）带有**资产指南**（asset guideline）：一条说明，写着「此项目需要 virtual textures / 16 位 bone index / skin cache ……」。编辑器每次加载这类资产都会检查，并对每个不满足的项弹出「缺失项目设置！」/ "Missing Project Settings"。点击 忽略 只会让它沉默到下次启动。
 
-After a library import into an open project, the reply now lists any guideline the project does
-not meet (`⚠️ 导入的资产自带「资产指南」…`). When the user says those popups appeared on their own,
-run `ue_asset_guidelines` with `action: "check"` — pass the pack's top folder in `paths` if its
-assets have not been opened yet.
+库资产导入到已打开的项目后，回复现在会列出项目不满足的所有指南（`⚠️ 导入的资产自带「资产指南」…`）。当用户说这些弹窗自己出现了，运行 `ue_asset_guidelines`，`action: "check"`；如果资源包的资产还没打开过，用 `paths` 传入它的顶层文件夹。
 
-How to handle it:
+处理方式：
 
-- These are **project-wide** settings that only take effect after an editor restart, and some
-  make the next start recompile shaders. Tell the user which assets want them, what happens if
-  they skip it (those assets may render wrong, the popups keep coming), and what it costs — then
-  recommend fixing, since they imported the pack to use it.
-- Once they agree, `action: "apply"` writes exactly what the guideline asks for and reads it back
-  from disk; then `ue_restart_editor`. A `pending_restart` status means "written, waiting for the
-  restart", not a failure.
-- Never steer the user to the popup's 移除指南 button: it edits their asset files to hide the
-  warning while the setting stays wrong.
+- 这些是**项目级**设置，只有重启编辑器才生效，有些还会让下次启动重新编译 shader。告诉用户哪些资产需要它们、跳过会怎样（这些资产可能渲染错误，弹窗不断出现），以及代价是什么，然后推荐修复，因为他们导入这个资源包就是为了使用它。
+- 用户同意后，`action: "apply"` 会准确写入指南要求的内容并从磁盘读回；然后 `ue_restart_editor`。`pending_restart` 状态表示「已写入，等待重启」，不是失败。
+- 绝不要引导用户点弹窗里的 移除指南 按钮：它会修改用户的资产文件来隐藏警告，而设置依然是错的。
 
-## Path formats — the one thing that bites
+## 路径格式：唯一容易踩的坑
 
-`ue_content_search` returns a **package path**: `/Game/Art/Textures/wood_normal`.
-Several operations want the **object path**: `/Game/Art/Textures/wood_normal.wood_normal`.
+`ue_content_search` 返回的是 **package path**：`/Game/Art/Textures/wood_normal`。
+有几个操作需要 **object path**：`/Game/Art/Textures/wood_normal.wood_normal`。
 
-Both forms now work for `ue_content_describe` and `ue_content_move`, but `ue_content_delete`
-wants the object path. When passing a search result into delete, append `.` plus the asset name.
+`ue_content_describe` 和 `ue_content_move` 现在两种形式都能用，但 `ue_content_delete` 需要 object path。把搜索结果传给 delete 时，追加 `.` 加资产名。
 
-## Inspecting
+## 检查
 
-`ue_content_describe` answers the questions users actually ask:
+`ue_content_describe` 回答用户真正会问的问题：
 
 ```
 assetClass: "Texture2D"
@@ -281,36 +182,21 @@ details: { width: 2048, height: 2048, pixel_format: "BC5",
 referencersCount: 1  →  MI_wood_Mat
 ```
 
-For static meshes `details` carries `triangles_lod0`, `vertices_lod0`, `lod_count`,
-`material_slots`, `nanite_enabled` and `bounds` (`size` plus the `min` / `max` corners in
-asset space). Those corners are the **pivot convention** — whether the origin is centred,
-sitting on the base, or at a corner — which is what you need before placing modular pieces.
-`mesh_describe` says the same thing in words and adds LODs, collision and sockets.
+对静态 mesh，`details` 包含 `triangles_lod0`、`vertices_lod0`、`lod_count`、`material_slots`、`nanite_enabled` 和 `bounds`（`size` 加上资产空间里的 `min` / `max` 角点）。这些角点就是 **pivot 约定**：原点是居中、位于底部还是在角上，这是放置模块化部件之前需要知道的。`mesh_describe` 用文字说明同样的内容，并增加 LOD、碰撞和 socket。
 
-**Read `referencers` before moving or deleting anything.** A non-zero count means other assets
-point at it — say which ones, and let the user decide, rather than breaking references silently.
+**在移动或删除任何东西之前，先读 `referencers`。** 非零计数意味着有其他资产指向它，要说明是哪些，让用户决定，而不是悄悄破坏引用。
 
-## DataTables: read the columns, then change in one batch
+## DataTable：先读列，再一次批量修改
 
-`ue_datatable_describe` gives the columns with their types (enum columns list their allowed
-values), every row name, and the values of the rows you ask for. Read it first: column names in
-Blueprint structs carry a hidden GUID suffix, and the tool only accepts what describe shows.
+`ue_datatable_describe` 给出各列及其类型（enum 列会列出允许的值）、所有行名，以及你要求的那些行的值。先读它：Blueprint struct 里的列名带有隐藏的 GUID 后缀，而工具只接受 describe 显示的名称。
 
-`ue_datatable_edit` takes a list of ops — `set` cells, `add` a row (`copy_from` an existing one,
-then override the differences), `remove`, `rename`. "所有剑攻击力加 10%" is describe → compute
-→ one `set` per row in the same call. A failing op rolls back the whole batch, and the batch is
-one step on the undo stack. Save with `ue_save` afterwards.
+`ue_datatable_edit` 接受一组操作：`set` 单元格、`add` 一行（`copy_from` 已有的一行，再覆盖差异）、`remove`、`rename`。「所有剑攻击力加 10%」就是 describe → 计算 → 在同一次调用中对每行一个 `set`。任何一个操作失败会回滚整个批次，且整个批次是撤销栈上的一步。之后用 `ue_save` 保存。
 
-If describe returns `source_file`, the table was imported from CSV/JSON and the next reimport
-overwrites edits made in the editor. Ask the user before touching it: edit the table here, or
-change the source file and reimport. Columns themselves belong to the row struct and cannot be
-changed here; composite tables cannot be edited — edit the parent table that owns the row.
+如果 describe 返回了 `source_file`，说明这张表是从 CSV/JSON 导入的，下次重新导入会覆盖在编辑器里做的修改。动它之前先问用户：是在这里编辑表，还是修改源文件再重新导入。列本身属于行 struct，不能在这里修改；composite table 不能编辑，要编辑拥有该行的父表。
 
-## Renaming and moving — always as a batch, always dry-run first
+## 重命名与移动：始终批量，始终先 dry-run
 
-`ue_content_move` takes a **list**. One pair is fine, but never loop it: the engine loads every
-referencer of the whole batch once, so ten materials used by the same thirty levels cost one load
-as a batch and ten loads one by one.
+`ue_content_move` 接受一个**列表**。一对也可以，但不要循环调用：引擎会对整个批次的所有 referencer 只加载一次，所以被同样三十个关卡使用的十个材质，批量处理只加载一次，逐个处理要加载十次。
 
 ```
 moves: [{ source: "/Game/Props/rock", destination: "/Game/Props/SM_Rock" }]   # rename
@@ -318,163 +204,76 @@ moves: [{ source: "/Game/Props/SM_Rock", destination: "/Game/Env/Rocks/" }]  # m
 folder_moves: [{ source_folder: "/Game/Temp/Kit", destination_folder: "/Game/Env/Kit" }]
 ```
 
-Run with `dry_run: true` first. The plan lists, per asset, where it goes, how many assets
-reference it, and whether the destination is taken. Show that to the user, then run for real.
-`on_conflict` defaults to `fail` — any taken destination means nothing moves; switch to `skip`
-or `auto_rename` only when the user says so.
+先用 `dry_run: true` 运行。计划会按资产列出它要去哪里、有多少资产引用它，以及目标是否已被占用。把它展示给用户，然后再正式运行。`on_conflict` 默认为 `fail`，任何目标被占用都会导致什么都不移动；只有在用户要求时才改为 `skip` 或 `auto_rename`。
 
-After a real run the rewritten referencers are saved (`saved_count`), but the redirectors it
-left behind are **not** cleaned up — `redirectors_fixed` is always 0; see _Redirectors_ below.
-If `dirty_after` is non-zero, those are packages modified outside the command and were
-deliberately left alone. Every item is read back: `failed` means the asset is not at the
-destination, whatever the engine claimed.
+正式运行之后，被改写的 referencer 会被保存（`saved_count`），但它留下的 redirector **不会**被清理，`redirectors_fixed` 始终为 0；见下文_Redirector_。如果 `dirty_after` 非零，那些是命令之外被修改的 package，有意没有动它们。每一项都会读回：`failed` 表示资产不在目标位置，不管引擎怎么声称。
 
-Levels (`World`) are refused — renaming a level must relocate its external actors too, which is
-a level-tool job. Redirectors are refused as sources — fix them up first.
+Level（`World`）会被拒绝：重命名关卡必须同时迁移它的 external actor，那是关卡工具的工作。Redirector 作为源会被拒绝，先修复它们。
 
-## Naming convention: audit, then batch-rename
+## 命名规范：先审计，再批量重命名
 
-`ue_content_naming_audit` checks a folder against Epic's recommended prefixes (`T_`, `SM_`,
-`SK_`, `M_`, `MI_`, `BP_`, `AC_`, `BI_`, `WBP_`, `ABP_`, `AS_`, `AM_`, `BS_`, `DT_`, `E_`,
-`F_`, `FXS_`/`FXE_`, `LS_` …) without loading anything. Each violation comes with a
-`suggested_path`; `conflict: true` means that name is already taken.
+`ue_content_naming_audit` 对照 Epic 推荐的前缀（`T_`、`SM_`、`SK_`、`M_`、`MI_`、`BP_`、`AC_`、`BI_`、`WBP_`、`ABP_`、`AS_`、`AM_`、`BS_`、`DT_`、`E_`、`F_`、`FXS_`/`FXE_`、`LS_` ……）检查一个文件夹，不加载任何东西。每个违规项都附带 `suggested_path`；`conflict: true` 表示该名称已被占用。
 
-For files you are about to import, do not audit-then-move: pass the names straight to
-`ue_content_import`'s `asset_names`. The audit is for assets that are already in the project.
+对于即将导入的文件，不要先审计再移动：直接把名称传给 `ue_content_import` 的 `asset_names`。审计是针对已经在项目里的资产。
 
-Epic's table is always the baseline. On top of it the box adds the user's own **rename rules**
-(match at start / end / anywhere, replace with plain text) for things a prefix table cannot
-express (`_FINAL` suffixes, `Temp_` → `WIP_`), and their **asset-home directories** when you ask
-for a location check. Pass `use_project_rules: false` to audit against Epic alone.
+Epic 的表始终是基线。在此之上，盒子会加入用户自己的**重命名规则**（在开头 / 结尾 / 任意位置匹配，替换为纯文本），用来处理前缀表无法表达的情况（`_FINAL` 后缀、`Temp_` → `WIP_`），当你要求位置检查时，还会加入他们的**资产目录**。传 `use_project_rules: false` 则只按 Epic 的规则审计。
 
-**Their customized prefixes are reported, not applied.** If the user changed a prefix, the
-summary names the change and says explicitly that the audit did not use it. Forwarding a prefix
-makes the plugin forget the old one, so every _correctly_ named asset of that type comes back as
-"missing prefix" with a doubled suggestion (`T_Rock` → `TX_T_Rock`) and no warning marker. To
-audit by their convention, confirm with the user first, then pass it yourself via `rules` keyed
-by engine class name (`Texture2D`, not `Texture`) — and warn them that their already-correct
-assets will all be listed for renaming.
+**用户自定义的前缀只会被报告，不会被应用。** 如果用户改了某个前缀，摘要会指出这个改动，并明确说明审计没有使用它。转发前缀会让插件忘掉旧前缀，于是该类型中每个命名_正确_的资产都会返回「缺少前缀」，并给出重复的建议（`T_Rock` → `TX_T_Rock`），而且没有警告标记。要按他们的规范审计，先与用户确认，然后自己通过 `rules` 传入，键为引擎 class 名（`Texture2D`，不是 `Texture`），并警告他们，已经正确的资产也会全被列出来要求重命名。
 
-Rules of engagement:
+使用规则：
 
-- **`unknown_classes` were not checked.** Audio, fonts and other types have no agreed prefix,
-  so the tool refuses to guess. These are the safe case for `rules`: the plugin has no rule to
-  displace, so passing `rules: { SoundWave: "S_" }` only adds coverage. Ask the user what they
-  use, then audit again.
-- **There is a second list.** After the violations, the summary lists assets whose prefix is
-  _correct_ but which still break the user's own rules. They are not counted in the violation
-  total; feed them to the move the same way.
-- **`conflict_unknown` means we could not check.** When a suggested name was rewritten by the
-  user's rules, the plugin never queried the registry for that name, so "is it taken" has no
-  answer here. Those entries make `dry_run` mandatory, not optional.
-- **Rules that did not run are named in the summary, not swallowed.** A rule is refused when it
-  has no name, or when its "text to find" is empty. Directory entries that are not package paths
-  (no leading `/Game`) are refused the same way. Relay these to the user — the fix is theirs to
-  make in Preferences, and until they do, that part of the audit did not happen.
-- **Read the summary's own caveats; they are the whole story.** Everything you need is in the
-  text — the structured fields go to the host UI, not to you. In particular the summary will
-  tell you, in words, when: the compliant sweep was cut short by `limit` (so the "prefix is fine
-  but still needs renaming" group and the location check covered only part of the project — do
-  not report it clean); the location check ran but compared nothing; or a rule was refused.
-- **`limit` gates both lists, and raising it is cheap.** The same `limit` caps the violation list
-  and the compliant sweep, so it also decides how much of the project the user's own rules and the
-  location check covered. The summary prints at most 200 rows no matter what, so raising `limit`
-  (max 2000) costs engine time only — it cannot blow up your context. When a list is cut short,
-  raise `limit` first; narrow `path` and audit per directory once 2000 is not enough.
-- **`check_directory` only works if the user edited the directory table.** Only entries they
-  changed from the factory value count, and only for classes actually scanned — so on an untouched
-  settings page, or when their entries cover types this scan did not touch, **not one asset's
-  location gets checked**. The summary says so in words when that happens. Never read silence or
-  "nothing to compare" as "the layout is fine": say the check could not run and offer to have them
-  fill the table in.
-- **Feed the audit straight into the move.** Take `{ source: path, destination: suggested_path }`
-  for every non-conflicting violation and hand the list to `ue_content_move` with `dry_run`
-  first. Conflicting ones need a different name — list them and ask.
+- **`unknown_classes` 没有被检查。** 音频、字体和其他类型没有公认的前缀，所以工具拒绝猜测。这些是使用 `rules` 的安全情形：插件没有可被替换的规则，所以传 `rules: { SoundWave: "S_" }` 只会增加覆盖范围。问用户他们用什么，然后重新审计。
+- **还有第二份列表。** 在违规项之后，摘要会列出前缀_正确_但仍然违反用户自己规则的资产。它们不计入违规总数；用同样的方式把它们交给 move。
+- **`conflict_unknown` 表示我们无法检查。** 当建议的名称被用户规则改写过，插件从未针对该名称查询 registry，所以这里无法回答「是否被占用」。这类条目使 `dry_run` 成为必须，而不是可选。
+- **没有运行的规则会在摘要里点名，不会被吞掉。** 规则没有名称，或者其「要查找的文本」为空时，会被拒绝。不是 package path 的目录条目（没有前导 `/Game`）同样会被拒绝。把这些转告用户：修复要由他们在 Preferences 里做，在此之前，这部分审计没有发生。
+- **读摘要自己的提醒；那就是全部实情。** 你需要的一切都在文字里，结构化字段是给宿主 UI 的，不是给你的。尤其是，摘要会用文字告诉你：合规扫描被 `limit` 截断了（所以「前缀没问题但仍需重命名」那一组和位置检查只覆盖了项目的一部分，不要报告为干净）；位置检查运行了但什么都没比较；或者某条规则被拒绝了。
+- **`limit` 同时限制两份列表，提高它的成本很低。** 同一个 `limit` 既限制违规列表也限制合规扫描，所以它也决定了用户自己的规则和位置检查覆盖了项目的多少。摘要无论如何最多打印 200 行，所以提高 `limit`（最大 2000）只花引擎时间，不会撑爆你的上下文。某份列表被截断时，先提高 `limit`；2000 还不够时，缩小 `path`，按目录分别审计。
+- **`check_directory` 只有在用户编辑过目录表时才有效。** 只有他们从出厂值改过的条目才算数，而且只针对实际扫描到的 class，所以在没改过的设置页上，或者他们的条目覆盖的类型这次扫描没碰到时，**一个资产的位置都不会被检查**。发生这种情况时，摘要会用文字说明。绝不要把沉默或「没有可比较的内容」理解成「布局没问题」：要说明检查无法运行，并主动提出让他们填写这张表。
+- **把审计结果直接交给 move。** 对每个不冲突的违规项取 `{ source: path, destination: suggested_path }`，先带 `dry_run` 交给 `ue_content_move`。冲突的需要换一个名称：列出来并询问。
 
-## Dependencies: what breaks, what must come along
+## 依赖：什么会坏，什么必须一起带走
 
-`ue_content_dependencies` walks the asset registry (no loading) from an asset **or a folder**:
+`ue_content_dependencies` 从一个资产**或一个文件夹**出发遍历 asset registry（不加载）：
 
-- `direction: "referencers"` on a folder → `referencers.external` is everything _outside_ the
-  folder that points in. Deleting the folder breaks those; moving it is safe (redirectors).
-- `direction: "dependencies"` on a folder → `dependencies.external` is what the folder pulls in
-  from outside. That is the extra baggage a migration must carry.
-- `dependencies.missing` are references to packages that no longer exist — the "Failed to load"
-  errors on open. Report them; the fix is a human decision.
-- `direction: "unreferenced"` lists assets nothing points at. Registry-only: assets loaded by
-  path from code or config are invisible to it, so it is a _candidate_ list, never a delete list.
+- 对文件夹用 `direction: "referencers"` → `referencers.external` 是文件夹_之外_所有指向它里面的东西。删除文件夹会破坏它们；移动是安全的（redirector）。
+- 对文件夹用 `direction: "dependencies"` → `dependencies.external` 是文件夹从外部引入的东西。这就是迁移必须带上的额外内容。
+- `dependencies.missing` 是对已不存在的 package 的引用，也就是打开时的「Failed to load」错误。报告它们；怎么修是人的决定。
+- `direction: "unreferenced"` 列出没有任何东西指向的资产。仅基于 registry：从代码或配置中按路径加载的资产对它不可见，所以这只是_候选_列表，绝不是删除列表。
 
-For "why is this so big" keep using `ue_asset_size_map`; for one asset's direct neighbours
-`ue_content_describe` is still the quickest.
+对于「为什么这么大」，继续使用 `ue_asset_size_map`；要看单个资产的直接相邻项，`ue_content_describe` 仍然最快。
 
-## Migrating to another project
+## 迁移到另一个项目
 
-`ue_content_migrate` is the right-click _Migrate_: copies the assets plus their dependency
-closure into another project's `Content`, preserving folder structure. `destination` takes the
-`.uproject`, the project folder, or its `Content` folder. Levels bring their One-File-Per-Actor
-packages automatically.
+`ue_content_migrate` 相当于右键 _Migrate_：把资产连同其依赖闭包复制到另一个项目的 `Content`，保留文件夹结构。`destination` 接受 `.uproject`、项目文件夹或其 `Content` 文件夹。Level 会自动带上它们的 One-File-Per-Actor package。
 
-`dry_run: true` first — it reports file count, total size, what already exists at the
-destination (`skipped` under the default `on_conflict: "skip"`) and plugin content the target
-project cannot receive (`external_skipped`, because it lacks that plugin). Unsaved sources are
-saved before copying unless `save_first: false`. Every file is verified by size after the copy.
+先 `dry_run: true`：它会报告文件数、总大小、目标位置已存在的内容（默认 `on_conflict: "skip"` 下为 `skipped`），以及目标项目无法接收的插件内容（`external_skipped`，因为它缺少该插件）。除非 `save_first: false`，否则未保存的源会在复制前先保存。复制后每个文件都会按大小校验。
 
-It does not open or modify the destination project. Tell the user to open it and let the
-registry scan; leftover redirectors can be cleaned there.
+它不会打开或修改目标项目。告诉用户打开它并让 registry 扫描；遗留的 redirector 可以在那边清理。
 
-## Redirectors
+## Redirector
 
-`ue_content_move` leaves its redirectors in place on purpose; nothing cleans them unless you run
-`ue_fixup_redirectors`. Redirectors are harmless (the engine follows them), so cleanup is optional
-and can wait. Start with `dry_run: true`: `details` shows each redirector's `target` and flags
-`broken` ones whose target is gone. Those cannot be fixed up; `delete_broken: true` removes them,
-which turns "follows a dead link" into "object not found" for anything still referencing them —
-confirm nobody does first (`ue_content_dependencies` with `direction: "referencers"`). Pass
-`paths` to limit the run to a few redirectors or one folder instead of scanning all of `/Game`.
+`ue_content_move` 有意把它的 redirector 留在原处；除非你运行 `ue_fixup_redirectors`，否则没有东西会清理它们。Redirector 无害（引擎会跟随它们），所以清理是可选的，可以往后放。先用 `dry_run: true`：`details` 会显示每个 redirector 的 `target`，并标出目标已不存在的 `broken` 项。这些无法被修复；`delete_broken: true` 会移除它们，这会把「跟随死链接」变成对仍在引用它们的东西来说的「找不到对象」，先确认没有任何东西引用它们（`ue_content_dependencies`，`direction: "referencers"`）。传 `paths` 可以把运行限制在几个 redirector 或一个文件夹，而不是扫描整个 `/Game`。
 
-A real run (`dry_run: false`) **opens a modal "Redirector Update Report" window in the editor on
-UE 5.4+ that a human must click** — its default button is _Keep Redirectors_, so tell the user
-to pick _Delete Unreferenced Redirectors_. Warn the user before running; if nobody clicks within
-10 minutes the call times out with the outcome unknown (the engine finishes when they click), so
-re-run `dry_run: true` to read back instead of repeating the fixup. When the editor cannot show
-the window (script mode, no renderer) the plugin refuses with 409 and `details.how_to`. The engine
-also saves every rewritten referencer as-is: `dirty_referencers` in the dry run names referencers
-with unsaved user edits that would be committed — have the user save or revert those first.
+在 UE 5.4+ 上，正式运行（`dry_run: false`）会**在编辑器里弹出一个模态的「Redirector Update Report」窗口，必须由人点击**，它的默认按钮是 _Keep Redirectors_，所以要告诉用户选 _Delete Unreferenced Redirectors_。运行之前先警告用户；如果 10 分钟内没人点击，调用会超时且结果未知（用户点击后引擎才会完成），所以应重新 `dry_run: true` 读回状态，而不是重复执行 fixup。当编辑器无法显示该窗口时（脚本模式、没有渲染器），插件会以 409 和 `details.how_to` 拒绝。引擎还会原样保存每个被改写的 referencer：dry run 里的 `dirty_referencers` 会指出带有未保存的用户修改、而这些修改会被一并提交的 referencer，先让用户保存或还原它们。
 
-## Auditing
+## 审计
 
-`ue_content_audit_optimization` with `check_type: "TextureSize"` scans `/Game` by default and
-returns the offenders, not just a count:
+`ue_content_audit_optimization` 带 `check_type: "TextureSize"` 默认扫描 `/Game`，返回的是具体的问题项，不只是数量：
 
 ```
 large_textures: [ { path, name, width, height } … ]
 ```
 
-Pass `path` to narrow it to a folder — useful right after an import. "Large" means at least
-4096×2048 pixels in total area, so a 4096×1 divider strip is correctly not flagged.
+传 `path` 可缩小到某个文件夹，适合刚导入之后使用。「Large」指总面积至少 4096×2048 像素，所以 4096×1 的分隔条正确地不会被标记。
 
-Report the actual paths so the user can act. A bare count ("you have 4 large textures") is not
-something anyone can do anything with.
+要报告实际路径，让用户能采取行动。光有一个数量（「你有 4 张大贴图」）没人能据此做任何事。
 
-That tool loads every asset it inspects, so it is slow on a large project. If the question is
-just "which assets are big", `ue_project_asset_ranking` answers it from asset-registry tags
-without loading anything. A full audit of the project belongs to `ue-project-audit`, not here.
+该工具会加载它检查的每个资产，所以在大项目上很慢。如果问题只是「哪些资产大」，`ue_project_asset_ranking` 从 asset-registry 的 tag 就能回答，不加载任何东西。对项目的完整审计属于 `ue-project-audit`，不在这里。
 
-## Deleting
+## 删除
 
-`ue_content_delete` takes asset object paths **and folder package paths** in the same `paths`
-array. To remove a whole pack, pass the folder with a trailing slash (`/Game/ThirdParty/AnimeGirl/`):
-the tool expands it (subfolders included) and submits **one batch**, so the engine runs one
-garbage-collection pass. Call it with `dry_run: true` first and show the user the list — the
-approval card only shows the folder name. Redirectors inside the folder are left alone (use
-`ue_fixup_redirectors` for those). Over 500 assets in one folder it refuses and tells you to
-split by subfolder.
+`ue_content_delete` 在同一个 `paths` 数组中接受资产 object path **和文件夹 package path**。要移除整个资源包，传带末尾斜杠的文件夹（`/Game/ThirdParty/AnimeGirl/`）：工具会展开它（包括子文件夹）并提交**一个批次**，所以引擎只跑一次垃圾回收。先用 `dry_run: true` 调用并把列表展示给用户，审批卡片只显示文件夹名。文件夹内的 redirector 不会被动（那些用 `ue_fixup_redirectors`）。一个文件夹内超过 500 个资产时它会拒绝，并告诉你按子文件夹拆分。
 
-Never loop `EditorAssetLibrary.delete_asset` in Python and never feed search results in one at
-a time — each call runs a full GC; on a large level that is seconds per asset and a few hundred
-assets freeze the editor for a quarter of an hour, after which every engine command times out
-together. If a delete call itself times out, the engine is most likely still deleting: do not
-resend, check `ue_session_health`, then read the folder back with `ue_content_search`.
+绝不要在 Python 里循环调用 `EditorAssetLibrary.delete_asset`，也不要把搜索结果一个一个地喂进去：每次调用都会跑一次完整的 GC；在大型关卡上每个资产要几秒，几百个资产会让编辑器卡住一刻钟，之后所有引擎命令会一起超时。如果某次删除调用本身超时，引擎很可能仍在删除：不要重发，检查 `ue_session_health`，然后用 `ue_content_search` 读回该文件夹。
 
-Deletion is irreversible and will ask the user for approval; name what goes, and check
-`referencers` first.
+删除不可逆，会向用户请求批准；要说明将删除什么，并先检查 `referencers`。

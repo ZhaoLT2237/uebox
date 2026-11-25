@@ -3,83 +3,68 @@ name: ue-landscape
 description: Creates Unreal landscapes (flat or from a heightmap file) and sets up landscape runtime virtual textures - colour RVT and height RVT - and diagnoses why an RVT shows nothing. Use when the user wants a terrain created, a heightmap imported as a landscape, RVT added to a landscape, or says things like "建一块地形"、"用这张高度图生成地形"、"给地形配 RVT"、"RVT 是黑的"、"草和地面融合没效果"、"地形边缘发黑". Do not use for scattering trees or rocks over a landscape (that is PCG), for sculpting or painting landscape layers, or for editing the landscape material graph itself.
 ---
 
-# Landscape and landscape RVT
+# Landscape 与 Landscape RVT
 
-Three tools:
+三个工具：
 
 ```
-landscape_list        what landscapes exist, real size, and the RVT five-point check
-landscape_create      new landscape: flat (size in meters) or from a heightmap file
-landscape_setup_rvt   colour and/or height RVT on an existing landscape
+landscape_list        现有哪些 landscape、实际尺寸，以及 RVT 五项检查
+landscape_create      新建 landscape：平地（尺寸单位为米）或从高度图文件创建
+landscape_setup_rvt   为现有 landscape 配置颜色和/或高度 RVT
 ```
 
-Trigger and non-trigger examples: `references/trigger-examples.md`.
+触发与不触发的示例：`references/trigger-examples.md`。
 
-## Quick start
+## 快速开始
 
-"建一块 1 公里的地形，材质用 M_Ground，配上 RVT":
+「建一块 1 公里的地形，材质用 M_Ground，配上 RVT」：
 
-1. `landscape_list` — is there already a landscape? Is the level World Partition?
-2. `landscape_create` with `size_x_m: 1000`, `material`, `rvt: { color: true, height: true }`.
-3. Read the receipt. Size, resolution and bounds in it are read back from the engine.
-4. If the receipt lists unmet RVT items, tell the user which ones and why (see below).
+1. `landscape_list`：是否已有 landscape？关卡是否为 World Partition？
+2. 调用 `landscape_create`，参数 `size_x_m: 1000`、`material`、`rvt: { color: true, height: true }`。
+3. 阅读回执。回执中的尺寸、分辨率和范围都是从引擎读回的。
+4. 如果回执列出了未满足的 RVT 项，告诉用户是哪几项以及原因（见下文）。
 
-## Sizes are rounded, say so
+## 尺寸会被取整，要告知用户
 
-A landscape can only be built from the fixed combinations in the editor's New Landscape panel.
-`size_x_m: 1000` becomes 1008 m. The receipt says what was asked and what was built — pass
-both numbers on to the user. Never repeat the requested size as the result.
+Landscape 只能用编辑器 New Landscape 面板里固定的几种组合来构建。
+`size_x_m: 1000` 会变成 1008 m。回执会写明请求的尺寸和实际构建的尺寸，两个数字都要转告用户。不要把请求的尺寸当成结果重复一遍。
 
-`height_range_m` is the drop between pure black and pure white in the heightmap (default
-512 m, mid grey = 0). It is not the terrain's actual height. Leave it out for flat terrain.
+`height_range_m` 是高度图中纯黑到纯白之间的落差（默认 512 m，中灰 = 0）。它不是地形的实际高度。平地不用传。
 
-A heightmap whose size is not a legal landscape size is resampled to the nearest legal one;
-the receipt says so. `.raw` / `.r16` files have no header: if the receipt says the engine
-guessed between several sizes, prefer asking the user for a 16-bit PNG.
+如果高度图尺寸不是合法的 landscape 尺寸，会被重采样到最接近的合法尺寸，回执会说明。`.raw` / `.r16` 文件没有文件头：如果回执说引擎在几种尺寸之间做了猜测，优先请用户提供 16 位 PNG。
 
-## RVT only works when five things line up
+## RVT 要五项条件同时满足才生效
 
-Missing any one gives no error — just black patches or no blending.
+缺任何一项都不会报错，只会出现黑块或没有融合效果。
 
-| # | What | Who fixes it |
+| # | 内容 | 谁来处理 |
 |---|---|---|
-| 1 | Project setting: Enable virtual texture support | Affects the whole project and needs an editor restart, so ask first. Once the user agrees: `ue_set_config` (Engine, `/Script/Engine.RendererSettings`, `r.VirtualTextures=True`), save, then `ue_restart_editor` |
-| 2 | An RVT asset of the right type | `landscape_setup_rvt` |
-| 3 | The landscape and every streaming proxy draw into it | `landscape_setup_rvt` |
-| 4 | An RVT volume covering the whole landscape (height RVT: full height too) | `landscape_setup_rvt` |
-| 5 | The landscape material has a Runtime Virtual Texture Output node, with BaseColor (colour) or WorldHeight (height) connected | Material tools — load `ue-material-authoring` |
+| 1 | 项目设置：Enable virtual texture support | 影响整个项目且需要重启编辑器，所以先问用户。用户同意后：`ue_set_config`（Engine，`/Script/Engine.RendererSettings`，`r.VirtualTextures=True`），保存，然后 `ue_restart_editor` |
+| 2 | 类型正确的 RVT 资产 | `landscape_setup_rvt` |
+| 3 | Landscape 及其所有 streaming proxy 都向它绘制 | `landscape_setup_rvt` |
+| 4 | 覆盖整个 landscape 的 RVT volume（高度 RVT：高度也要完全覆盖） | `landscape_setup_rvt` |
+| 5 | Landscape 材质里有 Runtime Virtual Texture Output 节点，并连接了 BaseColor（颜色）或 WorldHeight（高度） | 材质工具，加载 `ue-material-authoring` |
 
-`landscape_setup_rvt` does 2–4 and checks 1 and 5. A receipt that says the setup was written
-but items are still unmet means **RVT does not work yet**. Do not report it as done. All five
-met is still a check of the wiring, not the picture: `ue_screenshot` where meshes meet the
-ground and near the landscape edge before saying the blend works.
+`landscape_setup_rvt` 负责第 2-4 项，并检查第 1 和第 5 项。回执若说设置已写入但仍有未满足的项，意味着 **RVT 还不能用**，不要报告为完成。五项全部满足也只说明连线没问题，不代表画面正确：在声明融合有效之前，先用 `ue_screenshot` 看网格与地面相接处以及 landscape 边缘附近的效果。
 
-Item 5 edits the landscape material, which is often shared by several landscapes and levels.
-`material_get_referencers` on it first, and tell the user what else changes.
+第 5 项要修改 landscape 材质，而该材质常常被多个 landscape 和关卡共用。先对它调用 `material_get_referencers`，并告诉用户还有什么会受影响。
 
-For "RVT 是黑的" / "融合没效果": call `landscape_list` first. It names the unmet item.
-Item 5 check searches the material graph and material functions but not Material Layers;
-if the material uses layer stacks, say the check could not see inside them.
+遇到「RVT 是黑的」/「融合没效果」：先调用 `landscape_list`，它会指出未满足的项。
+第 5 项的检查会搜索材质图和 Material Function，但不会搜索 Material Layers；如果材质使用了 layer stack，要说明检查看不到其内部。
 
-## Constraints
+## 限制
 
-- Both write tools refuse while PIE is running, and both are undoable with Ctrl+Z.
-- Up to 8,160 quads per side. Bigger terrain: raise `quad_size_m` or split it.
-- No sculpting and no layer painting. To reshape terrain, rebuild it from a new heightmap.
-- New RVT assets and landscapes are left unsaved, like every other create tool. Save when the
-  user asks.
+- 两个写入工具在 PIE 运行时都会拒绝执行，且都可以用 Ctrl+Z 撤销。
+- 每边最多 8,160 个 quad。更大的地形：增大 `quad_size_m` 或拆分。
+- 不支持雕刻，也不支持绘制 layer。要改变地形形状，用新的高度图重建。
+- 新建的 RVT 资产和 landscape 和其他创建类工具一样不会保存。用户要求时再保存。
 
-## Failure handling
+## 失败处理
 
-- `There is no landscape in the current level` from `landscape_setup_rvt`: create one first,
-  or check with `ue_get_current_level` that the right level is open.
-- Heightmap rejected: the message names the supported formats. 8-bit PNGs import with a
-  warning and visible terracing — tell the user a 16-bit source gives smooth slopes.
-- Volume does not cover the landscape on UE 5.0–5.4 in a World Partition level: the engine
-  only measured loaded cells. Ask the user to load the whole landscape (World Partition
-  window → select all → Load) and run `landscape_setup_rvt` again.
+- `landscape_setup_rvt` 返回 `There is no landscape in the current level`：先创建一个，或用 `ue_get_current_level` 确认打开的是正确的关卡。
+- 高度图被拒绝：消息会列出支持的格式。8 位 PNG 可以导入，但会有警告且出现明显的梯田状台阶，告诉用户 16 位源文件才能得到平滑的坡面。
+- UE 5.0-5.4 的 World Partition 关卡中 volume 没有覆盖 landscape：引擎只测量了已加载的 cell。请用户加载整个 landscape（World Partition 窗口 → 全选 → Load），然后再次运行 `landscape_setup_rvt`。
 
-## Escalation
+## 升级处理
 
-Anything that needs a hand-authored landscape material (layer blends, auto-slope materials)
-belongs to `ue-material-authoring`. Scattering on the terrain belongs to `ue-pcg-scattering`.
+需要手工制作 landscape 材质的情况（layer 混合、按坡度自动分层的材质）归 `ue-material-authoring`。在地形上散布物体归 `ue-pcg-scattering`。

@@ -3,173 +3,118 @@ name: ue-pcg-scattering
 description: Builds and debugs PCG graphs in Unreal - scattering meshes over landscape, authoring a whole graph in one call, reading nested spawner settings back, and working out why a graph produced zero instances. Use when the user wants trees, rocks, grass or props scattered procedurally, wants a PCG graph created or rewired, or says things like "在地形上撒一片森林"、"PCG 跑出来是 0 个实例"、"随机撒点石头"、"这张 PCG 图为什么不出东西"、"铺满整片大世界"、"混交林". Do not use for placing individual actors by hand, for Blueprint or material graphs, or for Sequencer.
 ---
 
-# PCG scattering
+# PCG 散布
 
-Verified against UE 5.5.4. PCG ships from UE 5.2, is Beta in 5.4-5.6, production-ready
-from 5.7. It is an optional plugin, off by default.
+已在 UE 5.5.4 上验证。PCG 从 UE 5.2 开始提供，5.4-5.6 为 Beta，5.7 起可用于生产。
+它是可选插件，默认关闭。
 
-## Quick start
+## 快速开始
 
 ```
-pcg_scene_report     ← always first: which level, what terrain, which volumes
-pcg_apply_graph      the whole graph in one call; creates the asset if missing
-pcg_spawn_volume     place it, sized to the area to cover
-pcg_execute          run it; returns how many instances actually appeared
+pcg_scene_report     ← 始终第一步：哪个关卡、什么地形、哪些 volume
+pcg_apply_graph      一次调用写入整张图；资产不存在时会创建
+pcg_spawn_volume     放置 volume，大小与要覆盖的区域一致
+pcg_execute          运行；返回实际出现了多少实例
 ```
 
-Editing an existing graph also needs `pcg_get_graph` (node ids are engine generated) and
-`pcg_describe_node` (reads nested settings back in full). `pcg_graph_parameters` adds the
-knobs the user tunes in the details panel.
+编辑已有的图还需要 `pcg_get_graph`（节点 id 由引擎生成）和 `pcg_describe_node`（完整读回嵌套设置）。
+`pcg_graph_parameters` 用来添加用户在 details 面板里调节的参数。
 
-Nothing writes to disk. Call `ue_save` when done.
+没有任何东西会写入磁盘。完成后调用 `ue_save`。
 
-No landscape in the level (`pcg_scene_report` says 0)? Build one with `landscape_create`
-before scattering — skill `ue-landscape`. It splits World Partition levels into streaming
-proxies the same way the editor does, so samplers find the surface.
+关卡里没有 landscape（`pcg_scene_report` 显示 0）？散布之前先用 `landscape_create` 建一个，见技能 `ue-landscape`。它会像编辑器一样把 World Partition 关卡拆成 streaming proxy，这样 sampler 才能找到表面。
 
-## Five traps that report success and produce nothing
+## 五个报告成功却什么都不产生的陷阱
 
-**A sampler fed from the graph Input samples nothing.** It needs an explicit landscape
-source:
+**从图的 Input 取数据的 sampler 什么都采不到。** 它需要显式的 landscape 来源：
 
 ```
 PCGGetLandscapeSettings -> SurfaceSampler.Surface -> StaticMeshSpawner -> Output
 ```
 
-**The graph endpoints have inverted pin names** — Input's output pin is `In`, Output's
-input pin is `Out`. Omit `from_pin` / `to_pin` entirely; the tool picks the only visible
-pin in that direction and confirms the edge by reading the graph back. Name a pin only
-when the error says a node has several, as with `Surface` above.
+**图的端点 pin 名称是反的**：Input 的输出 pin 叫 `In`，Output 的输入 pin 叫 `Out`。完全省略 `from_pin` / `to_pin`；工具会选该方向上唯一可见的 pin，并通过读回图来确认连线。只有当错误提示某个节点有多个 pin 时才需要指定 pin 名，比如上面的 `Surface`。
 
-**Spawner meshes are four levels down.** Use path syntax; indices grow the array:
+**Spawner 的 mesh 在四层之下。** 使用路径语法；下标会让数组增长：
 
 ```
 "MeshSelectorParameters.MeshEntries[0].Descriptor.StaticMesh": "/Game/Trees/SM_Oak"
 "MeshSelectorParameters.MeshEntries[0].Weight": 5
 ```
 
-**Attribute selectors are written as one string, not as an object.** `InputSource`,
-`TargetAttribute`, `ThresholdAttribute` and `OutputTarget` carry their own text format:
+**Attribute selector 写成一个字符串，不是对象。** `InputSource`、`TargetAttribute`、`ThresholdAttribute` 和 `OutputTarget` 有各自的文本格式：
 
 ```
-"InputSource":        "PCGBegin(Distance)PCGEnd"    a custom attribute
-"TargetAttribute":    "PCGBegin($Density)PCGEnd"    a point property, with $
-"ThresholdAttribute": "PCGBegin(@Last)PCGEnd"       the previous attribute
+"InputSource":        "PCGBegin(Distance)PCGEnd"    自定义 attribute
+"TargetAttribute":    "PCGBegin($Density)PCGEnd"    point 属性，带 $
+"ThresholdAttribute": "PCGBegin(@Last)PCGEnd"       上一个 attribute
 ```
 
-`{"AttributeName": "Distance"}` is rejected, and the error shows the current value in
-the format above. It is rejected because it used to half-apply: the name landed, the
-attribute-vs-point-property flag stayed at its old value, and the graph then generated
-zero instances without an error. `pcg_describe_node` echoes selectors in this same
-format — read one and copy the shape.
+`{"AttributeName": "Distance"}` 会被拒绝，错误信息会以上述格式显示当前值。之所以拒绝，是因为它以前只会应用一半：名称写进去了，但「是 attribute 还是 point 属性」的标志保持旧值，于是图生成 0 个实例且不报错。`pcg_describe_node` 也以同样的格式回显 selector，读一个照着写即可。
 
-**`pcg_apply_graph` defaults to `mode: "replace"`** — everything but Input and Output is
-cleared first, and a failed clear rolls the whole call back. `mode: "merge"` keeps
-undeclared nodes; check `graph_nodes_after` in the reply for leftovers.
+**`pcg_apply_graph` 默认 `mode: "replace"`**：除 Input 和 Output 外的所有节点会先被清空，清空失败则整个调用回滚。`mode: "merge"` 会保留未声明的节点；检查回复中的 `graph_nodes_after`，看是否有遗留。
 
-Pin tables, node type names and copyable graphs: **`references/wiring.md`**.
+Pin 表、节点类型名和可直接复制的图：**`references/wiring.md`**。
 
-## Size it before filling the world
+## 先估算规模，再铺满世界
 
-Instances ≈ `PointsPerSquaredMeter` × area in m², before filters. 0.01 over 2 km × 2 km is
-40,000 trees; grass at 1 per m² over 1 km² is a million. Tell the user the estimate before a
-large run, and go in this order:
+实例数 ≈ `PointsPerSquaredMeter` × 面积（m²），未计过滤。2 km × 2 km 上取 0.01 是 40,000 棵树；1 km² 上草按每 m² 1 个就是一百万。大规模运行之前先把估算告诉用户，并按以下顺序进行：
 
-1. **Trial on a small volume.** `pcg_spawn_volume` with `size` around 5000 × 5000 cm over
-   typical terrain, `pcg_execute`, read `instance_count` and `elapsed_seconds`. Scale both
-   by the area ratio — that is the full-size forecast.
-2. **Cull distance on every spawner entry**, in cm. Props drawn to the horizon are the
-   usual cost: `"MeshSelectorParameters.MeshEntries[0].Descriptor.InstanceEndCullDistance": 20000`.
-   Repeat per entry; pick the distance by mesh size (grass far shorter than trees).
-3. **Then full size.** Remove the trial volume (`ue_destroy_actor`) and place the real one.
-   Whole-world coverage is a partitioned component — see World Partition below.
+1. **先在小 volume 上试跑。** 用 `pcg_spawn_volume`，`size` 约 5000 × 5000 cm，放在典型地形上，`pcg_execute`，读取 `instance_count` 和 `elapsed_seconds`。两者都按面积比例放大，就是完整尺寸的预估。
+2. **每个 spawner entry 都设置 cull distance**，单位 cm。一直绘制到地平线的道具通常是主要开销：`"MeshSelectorParameters.MeshEntries[0].Descriptor.InstanceEndCullDistance": 20000`。
+   每个 entry 都要重复设置；距离按 mesh 大小选取（草比树近得多）。
+3. **再上完整尺寸。** 移除试跑 volume（`ue_destroy_actor`），放置真正的 volume。
+   覆盖整个世界需要使用 partitioned component，见下面的 World Partition。
 
-## Distribution that looks natural
+## 看起来自然的分布
 
-A grid of evenly spaced, identical-looking trees on cliffs is the default output. Three
-fixes, all nodes between the sampler and the spawner (graph in `references/wiring.md`):
+默认输出是在悬崖上等间距排列、长得一模一样的树。三种修正，都是放在 sampler 和 spawner 之间的节点（图见 `references/wiring.md`）：
 
-- **Slope.** `PCGNormalToDensitySettings` sets each point's density to the cosine of its
-  slope; `PCGDensityFilterSettings` with `LowerBound` 0.87 then keeps slopes under about
-  30°, 0.71 under about 45°.
-- **Spacing.** `PCGSelfPruningSettings` removes points whose bounds overlap. The bounds come
-  from the sampler's `PointExtents` (half-size, cm), so set X/Y to the mesh's footprint —
-  around 300 for a tree crown — or the spacing it enforces has nothing to do with the mesh. Pruning lowers the count;
-  the trial run shows by how much.
-- **Seed.** Every random node has a `Seed`; same seed, same layout on every run. For "换一种
-  分布" change the seed, not the density. Two samplers with identical settings produce the
-  same points, so trees and rocks land on top of each other — give them different seeds.
+- **坡度。** `PCGNormalToDensitySettings` 把每个点的 density 设为其坡度的余弦；然后用 `PCGDensityFilterSettings`，`LowerBound` 取 0.87 保留约 30° 以下的坡，取 0.71 保留约 45° 以下的坡。
+- **间距。** `PCGSelfPruningSettings` 移除 bounds 重叠的点。bounds 来自 sampler 的 `PointExtents`（半尺寸，cm），所以要把 X/Y 设为 mesh 的占地大小（树冠约 300），否则它强制的间距与 mesh 毫无关系。剪除会减少数量；试跑能看出减少了多少。
+- **Seed。** 每个随机节点都有 `Seed`；同一个 seed 每次运行布局都相同。「换一种分布」应改 seed，而不是改 density。两个设置完全相同的 sampler 会产生同样的点，树和石头会落在同一位置，给它们不同的 seed。
 
-## Check it in the level, not in the count
+## 在关卡里检查，不要只看数量
 
-`instance_count > 0` proves something spawned, not that it looks right. `ue_screenshot`
-from about eye height and look for floating or buried meshes, bare patches and visible
-grid rows. For "is it slow now", compare `ue_get_performance_stats` before and after
-generating — an editor snapshot, so say so.
+`instance_count > 0` 只能证明生成了东西，不能证明效果正确。用 `ue_screenshot` 从大约人眼高度看，查找悬空或埋进地里的 mesh、空白区域和可见的网格行。要判断「现在是不是变卡了」，对比生成前后的 `ue_get_performance_stats`，这是编辑器快照，要如实说明。
 
-**What a change reaches.** One graph can sit on several volumes: `pcg_scene_report` lists
-which volumes in this level use it, and `ue_content_dependencies` (`direction:
-"referencers"`) finds other levels. Editing the graph changes what every one of them
-generates; say so first.
-`pcg_execute` also wipes that volume's previous output before regenerating.
+**一次修改会影响哪些地方。** 一张图可以挂在多个 volume 上：`pcg_scene_report` 会列出本关卡中使用它的 volume，`ue_content_dependencies`（`direction: "referencers"`）能找到其他关卡。修改这张图会改变它们每一个生成的内容，先告知用户。
+`pcg_execute` 还会在重新生成前清除该 volume 之前的输出。
 
-## "I want to tune these values in the details panel"
+## 「我想在 details 面板里调这些值」
 
-That is the graph's **user parameters**, and `pcg_graph_parameters` is the whole
-interface — read, create, retype-guard, set, remove, in one call:
+这就是图的 **user parameters**，`pcg_graph_parameters` 就是全部接口：读取、创建、防止改类型、设置、移除，一次调用完成：
 
 ```
 pcg_graph_parameters  graph_path, parameters: [{name, type, value}]
 ```
 
-Types: `bool int32 int64 float double name string text object softobject class`.
-Creating needs `type`; changing a value does not. Naming an existing parameter with a
-different `type` is refused rather than silently retyped — remove it first.
+类型：`bool int32 int64 float double name string text object softobject class`。
+创建时需要 `type`；修改值时不需要。用不同的 `type` 指定一个已存在的参数名会被拒绝，而不是悄悄改类型，需要先移除它。
 
-Wire a parameter into the graph with a `PCGUserParameterGetSettings` node feeding the
-target node's **Overrides** pin. Changing the value on the component then regenerates.
+用一个 `PCGUserParameterGetSettings` 节点连到目标节点的 **Overrides** pin，把参数接入图中。之后在 component 上修改值就会重新生成。
 
-**Create the parameters before `pcg_spawn_volume`, not after.** A placed PCG component
-keeps its own copy of the bag. Measured 2026-09-18: a volume spawned before the
-parameters existed sat on `is_overridden=true` with a stale value, and later edits to the
-graph never reached it (20 → 20 → 20 across three changes). Right order: create the
-parameters, wire them, then spawn. If a volume is already placed, edit the value on the
-component itself, or delete and re-spawn the volume — editing the graph will not do it.
+**先创建参数，再调用 `pcg_spawn_volume`，不要反过来。** 已放置的 PCG component 保留自己的一份参数包拷贝。2026-09-18 实测：参数存在之前生成的 volume 停在 `is_overridden=true` 且值是旧的，之后对图的修改都没有传到它（三次修改，结果 20 → 20 → 20）。正确顺序：创建参数，接线，然后生成 volume。如果 volume 已经放好，直接修改 component 上的值，或删除后重新生成 volume，改图没有用。
 
-Do not build a separate "parameter actor" with instance-editable variables and
-`PCGGetActorPropertySettings` to fake this. It works, but the tuning UI ends up on an
-unrelated actor instead of on the PCG component, which is not what the user asked for.
-The one exception is UE 5.2-5.4, where `pcg_graph_parameters` returns 501: the property
-bag lives in an experimental plugin that is off by default there, so the actor route is
-the only one, and you should say so rather than retrying.
+不要另建一个带实例可编辑变量的「参数 Actor」再用 `PCGGetActorPropertySettings` 来模拟这个功能。它能工作，但调节界面会出现在一个无关的 Actor 上，而不是 PCG component 上，这不是用户要的。
+唯一的例外是 UE 5.2-5.4，那里 `pcg_graph_parameters` 返回 501：property bag 位于一个实验性插件中，该插件在这些版本默认关闭，所以只能走 Actor 方案，应直接说明，不要重试。
 
-## Zero instances: check in this order
+## 实例为 0：按这个顺序排查
 
-1. `engine_log` in the `pcg_execute` reply — the engine states the reason there
-2. re-run with `verbose: true` — every node reports what its pins received
-3. `pcg_diagnose` — unwired Output, unwired Input, unfed Surface pin, orphan nodes,
-   spawner without a mesh, World Partition
-4. only then the level: does the volume overlap terrain at all
+1. `pcg_execute` 回复中的 `engine_log`，引擎会在那里说明原因
+2. 用 `verbose: true` 重新运行，每个节点都会报告它的 pin 收到了什么
+3. `pcg_diagnose`：Output 未连接、Input 未连接、Surface pin 没有输入、孤立节点、spawner 没有 mesh、World Partition
+4. 最后才看关卡：volume 是否真的与地形有重叠
 
-To separate a broken graph from a bare level, run a `PCGCreatePointsGridSettings` graph.
-It generates points from nothing, so instances prove the pipeline works.
+要区分是图坏了还是关卡本身是空的，运行一张 `PCGCreatePointsGridSettings` 图。它凭空生成点，所以出现实例就说明管线正常。
 
-`instance_count` counts meshes on the volume. A partitioned component puts them on
-`PCGPartitionActor`s instead, reported separately as `partitioned_instance_count`.
+`instance_count` 统计的是 volume 上的 mesh。Partitioned component 会把它们放在 `PCGPartitionActor` 上，单独以 `partitioned_instance_count` 报告。
 
 ## World Partition
 
-Unloaded cells hold no landscape proxy actor at all, so a sampler correctly finds no
-surface. Load the region before generating.
+未加载的 cell 里根本没有 landscape proxy Actor，所以 sampler 找不到表面是正确的。生成之前先加载该区域。
 
-To cover the whole world, the user ticks **Is Partitioned** on the PCG component; PCG then
-generates per grid cell. These tools cannot set it — the engine function that registers
-the change is not reflected, and this plugin deliberately does not link PCG so it can
-install where PCG is absent. Baking every cell is the World Partition PCG Builder
-commandlet's job; for gameplay use runtime generation with hierarchical generation.
+要覆盖整个世界，用户需在 PCG component 上勾选 **Is Partitioned**；之后 PCG 会按 grid cell 生成。这些工具无法设置它：登记该改动的引擎函数没有被反射，而且本插件有意不链接 PCG，以便能在没有 PCG 的环境中安装。烘焙所有 cell 是 World Partition PCG Builder commandlet 的工作；游戏运行时使用 hierarchical generation 做 runtime generation。
 
-## Code 501
+## 代码 501
 
-The plugin is missing or disabled, not a bad request. `pcg_status` distinguishes: engines
-older than 5.2 have no PCG; otherwise the user enables it under Edit > Plugins and
-restarts. `node_type_count` above zero means PCG is alive.
+插件缺失或被禁用，不是请求有误。用 `pcg_status` 区分：5.2 之前的引擎没有 PCG；否则由用户在 Edit > Plugins 中启用并重启。`node_type_count` 大于零说明 PCG 正常运行。

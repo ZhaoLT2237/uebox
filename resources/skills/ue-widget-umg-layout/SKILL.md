@@ -3,93 +3,93 @@ name: ue-widget-umg-layout
 description: Build or edit a UMG Widget Blueprint — create it, place controls with anchors and sizes, swap or delete controls in an existing UI, set text/colour/any editable property, bind button clicks, expose controls as variables, and render a preview to check the result. Use when the user wants a HUD, menu or any in-game UI, or wants to change one they already have. Do not use for editing Blueprint node graphs, or for placing actors in the level.
 ---
 
-# UMG widget layout
+# UMG Widget 布局
 
-Verified against UE 5.5.4 with UnrealAgentLink by building a health-bar HUD end to end and
-looking at the rendered result.
+已在 UE 5.5.4 上用 UnrealAgentLink 验证：完整做出了一个血条 HUD，
+并查看了渲染结果。
 
-## The chain
+## 操作链
 
 ```
-widget_create          root container: CanvasPanel / VerticalBox / ScrollBox / GridPanel / …
-widget_add_child       one call per control, carries its own initial layout
-widget_set_slot        move/resize/align a control that is already there
-widget_set_property    text, percent, colour, visibility — or any editable property by name
-widget_replace         swap a control for another type in place (keeps slot, name, events)
-widget_remove          delete a control and its children
-widget_make_variable   expose a control so Blueprint can drive it
-blueprint_component_event   bind a button's OnClicked (component_name = the control's name)
-widget_get_hierarchy   read back the real structure and slot data
-widget_preview         render it and LOOK at it
+widget_create          根容器：CanvasPanel / VerticalBox / ScrollBox / GridPanel / …
+widget_add_child       每个控件一次调用，自带初始布局
+widget_set_slot        移动/调整大小/对齐已存在的控件
+widget_set_property    文本、百分比、颜色、可见性——或按名称设置任何可编辑属性
+widget_replace         原地把控件换成另一种类型（保留 slot、名称、事件）
+widget_remove          删除控件及其子级
+widget_make_variable   暴露控件，让 Blueprint 能驱动它
+blueprint_component_event   绑定按钮的 OnClicked（component_name = 控件名称）
+widget_get_hierarchy   读回真实的结构和 slot 数据
+widget_preview         渲染并亲自看一眼
 ```
 
-## Control types are not a short list
+## 控件类型不止那几个
 
-`control_type` and `root_type` take any widget class the engine knows. The named ones are
-`Button`, `TextBlock`, `RichTextBlock`, `Image`, `CanvasPanel`, `VerticalBox`, `HorizontalBox`,
-`Overlay`, `Border`, `ScrollBox`, `SizeBox`, `Spacer`, `ProgressBar`, `Slider`, `CheckBox`,
-`ComboBoxString`, `EditableText`, `EditableTextBox`, `SpinBox`, `GridPanel`, `WrapBox`,
-`UniformGridPanel`. Anything else works too: a native class by name without the `U`
-(`CommonButtonBase`), and a project's own Widget Blueprint by asset name (`WB_Text_Button`) or path
-(`/Game/UI/WB_Text_Button`). If a name matches two Widget Blueprints the error lists both paths.
+`control_type` 和 `root_type` 接受引擎认识的任何 Widget 类。具名的有
+`Button`、`TextBlock`、`RichTextBlock`、`Image`、`CanvasPanel`、`VerticalBox`、`HorizontalBox`、
+`Overlay`、`Border`、`ScrollBox`、`SizeBox`、`Spacer`、`ProgressBar`、`Slider`、`CheckBox`、
+`ComboBoxString`、`EditableText`、`EditableTextBox`、`SpinBox`、`GridPanel`、`WrapBox`、
+`UniformGridPanel`。其他的也可以：原生类用去掉 `U` 的名字
+（`CommonButtonBase`），工程自己的 Widget Blueprint 用资产名（`WB_Text_Button`）或路径
+（`/Game/UI/WB_Text_Button`）。如果一个名字匹配到两个 Widget Blueprint，错误里会列出两个路径。
 
-A scrolling list is a `ScrollBox`, a text field is an `EditableTextBox`, an inventory grid is a
-`UniformGridPanel`. Do not fake them out of the four containers you happen to remember.
+滚动列表用 `ScrollBox`，文本输入框用 `EditableTextBox`，物品栏格子用
+`UniformGridPanel`。不要拿你碰巧记得的那四种容器去拼凑它们。
 
-Slot arguments on `widget_add_child` only apply to CanvasPanel / VerticalBox / HorizontalBox /
-Overlay parents. Adding into a ScrollBox or a grid works, but the child lands with default slot
-settings.
+`widget_add_child` 上的 slot 参数只对 CanvasPanel / VerticalBox / HorizontalBox /
+Overlay 父级生效。往 ScrollBox 或网格里添加是可以的，但子级会用默认的 slot
+设置落下。
 
-## Preview returns the actual image — use it
+## Preview 直接返回真实图像——要用
 
-`widget_preview` renders the widget and hands the image back to you directly. This is the only
-tool in the UI set that tells you whether the thing you built looks right.
+`widget_preview` 渲染 Widget，并把图像直接交给你。这是 UI 工具集里
+唯一能告诉你做出来的东西看起来对不对的工具。
 
-Call it after any layout change and actually read the picture: overlapping controls, text
-running off the edge, a bar that is the wrong colour — none of that shows up in
-`widget_get_hierarchy`, which will happily report a perfectly sensible tree for a broken layout.
+任何布局改动之后都调用它，并且真的去看那张图：控件重叠、文字
+超出边缘、进度条颜色不对——这些在
+`widget_get_hierarchy` 里都看不出来，对一个坏掉的布局，它照样会报告一棵看起来完全合理的树。
 
-Then tell the user what you saw, not just that the call succeeded. Whether it *looks good* is
-the user's call; overlap, clipping and overflow are yours to catch.
+然后告诉用户你看到了什么，不要只说调用成功了。它*好不好看*
+由用户决定；重叠、裁切和溢出则由你来发现。
 
-It renders in designer mode: PreConstruct runs, Construct and the event graph do not. Anything
-the game fills in at runtime shows as its design-time default.
+它以设计器模式渲染：PreConstruct 会运行，Construct 和事件图不会。
+游戏在运行时填入的任何内容，都显示为它的设计时默认值。
 
-Preview with the longest content the game will really put there, not the placeholder: set the
-longest text (`"Score: 1,250,000"`, the longest translation, a 16-character player name) with
-`widget_set_property`, preview, then set the default back. `"Score: 0"` fits anything.
+用游戏里真正会放的最长内容来预览，不要用占位文字：用
+`widget_set_property` 设置最长的文本（`"Score: 1,250,000"`、最长的翻译、16 个字符的玩家名），
+预览，然后把默认值改回去。`"Score: 0"` 放哪儿都放得下。
 
-### Other screen sizes: vary the aspect ratio, not just the resolution
+### 其他屏幕尺寸：改变宽高比，不只是分辨率
 
-`widget_preview` applies the project's DPI curve for the size you ask for, the same as the game,
-and reports the `dpi_scale` it used. By default UMG scales by the screen's short side, so 720p,
-1080p and 4K at 16:9 lay out almost identically — previewing all three proves little. What
-really changes the layout is the aspect ratio, so hold the height and vary the width:
+`widget_preview` 会像游戏一样，对你要求的尺寸应用工程的 DPI 曲线，
+并报告它用的 `dpi_scale`。默认情况下 UMG 按屏幕短边缩放，所以 16:9 下的 720p、
+1080p 和 4K 排出来的布局几乎一样——三个都预览说明不了什么。
+真正改变布局的是宽高比，所以保持高度不变，改变宽度：
 
-| aspect | `width` × `height` |
+| 宽高比 | `width` × `height` |
 |---|---|
 | 16:9 | 1920 × 1080 |
 | 21:9 | 2520 × 1080 |
 | 16:10 | 1728 × 1080 |
 | 4:3 | 1440 × 1080 |
 
-If the result has no `dpi_scale`, the plugin is older and drew at scale 1: then only the
-1080-high rows above match the game.
+如果结果里没有 `dpi_scale`，说明插件较旧，是按缩放 1 绘制的：此时只有
+上面高度为 1080 的几行与游戏一致。
 
-## Layout: set it on add, fix it with `widget_set_slot`
+## 布局：添加时设好，用 `widget_set_slot` 修正
 
-Position, size, anchors and alignment are arguments to `widget_add_child`, so decide them when
-you add the control. When the preview shows it sitting wrong, `widget_set_slot` changes them on
-a control that already exists — **never delete and re-add to nudge a position**, that throws away
-the control's properties, event bindings and variable flag.
+位置、大小、锚点和对齐都是 `widget_add_child` 的参数，所以添加控件时
+就要定好。预览显示位置不对时，`widget_set_slot` 可以修改
+已存在的控件——**绝不要为了微调位置而删掉再重新添加**，那样会丢掉
+控件的属性、事件绑定和变量标记。
 
-`widget_set_slot` takes one group of arguments, chosen by the parent:
+`widget_set_slot` 只接受一组参数，由父级决定是哪一组：
 
-- in a CanvasPanel: `anchors`, `position`, `size`, `alignment`, `z_order`
-- in a VerticalBox: `size_rule`, `padding`, `h_align`, `v_align`
+- 在 CanvasPanel 中：`anchors`、`position`、`size`、`alignment`、`z_order`
+- 在 VerticalBox 中：`size_rule`、`padding`、`h_align`、`v_align`
 
-Passing both groups is an error, not a guess. `anchors: "Center"` alone puts the control's
-*top-left* at the centre; real centring also needs `alignment: { x: 0.5, y: 0.5 }`.
+两组都传是错误，不会替你猜。单独写 `anchors: "Center"` 会把控件的
+*左上角*放在中心；真正居中还需要 `alignment: { x: 0.5, y: 0.5 }`。
 
 ```
 anchors:  "TopLeft" | "Center" | "BottomRight" | "Stretch" | …
@@ -99,32 +99,32 @@ padding:  { left, top, right, bottom }
 h_align / v_align: Fill | Left/Top | Center | Right/Bottom
 ```
 
-`position` and `size` use different key names. Getting it wrong is a clear validation error, not
-a silent failure, so fix and retry — but write it correctly the first time.
+`position` 和 `size` 用的键名不同。写错会得到明确的校验错误，不是
+静默失败，所以可以修了重试——但第一次就要写对。
 
-Anchors decide what the control does when the screen changes shape. A HUD element pinned to a
-corner wants that corner's anchor (`TopLeft` for a health bar, `BottomCenter` for a hotbar); a
-background wants `Stretch`. Choosing `TopLeft` for everything gives a layout that breaks on any
-other aspect ratio — check it with the width table under "Preview returns the actual image".
+锚点决定屏幕形状改变时控件的行为。固定在角落的 HUD 元素要用那个角的锚点
+（血条用 `TopLeft`，快捷栏用 `BottomCenter`）；
+背景用 `Stretch`。全部选 `TopLeft` 会得到一个在任何
+其他宽高比下都会错位的布局——用"Preview 直接返回真实图像"那一节的宽度表检查。
 
-## Properties you can set
+## 可以设置的属性
 
-`Text`, `Visibility`, `IsEnabled`, `ToolTipText`, `Percent`, `FontSize`, `Justification`, and
-the colour trio: `FillColorAndOpacity` (ProgressBar), `ColorAndOpacity` (TextBlock / Image),
-`BrushColor` (Border).
+`Text`、`Visibility`、`IsEnabled`、`ToolTipText`、`Percent`、`FontSize`、`Justification`，以及
+三个颜色属性：`FillColorAndOpacity`（ProgressBar）、`ColorAndOpacity`（TextBlock / Image）、
+`BrushColor`（Border）。
 
-Colour values are **0..1 floats**, not 0..255:
+颜色值是 **0..1 的浮点数**，不是 0..255：
 
 ```
 { "r": 0.85, "g": 0.12, "b": 0.12, "a": 1 }
 ```
 
-`FontSize` is a number and works on `TextBlock` / `RichTextBlock`; it changes the size only and
-leaves the typeface alone. `Justification` takes `Left` / `Center` / `Right` on any text control.
+`FontSize` 是数字，对 `TextBlock` / `RichTextBlock` 有效；它只改大小，
+不动字体。`Justification` 在任何文本控件上接受 `Left` / `Center` / `Right`。
 
-Anything else in the control's Details panel can be set by its property name; the plugin finds it
-by reflection. Struct values take an object with only the fields you change, asset references take
-an object path:
+控件 Details 面板里的其他任何东西，都可以按属性名设置；插件通过反射找到它。
+结构体的值传一个只含你要改的字段的对象，资产引用传
+对象路径：
 
 ```
 property_name: "Background"     (a Border)
@@ -132,35 +132,34 @@ value: { "DrawAs": "RoundedBox",
          "OutlineSettings": { "RoundingType": "FixedRadius", "CornerRadii": { "X": 8, "Y": 8, "Z": 8, "W": 8 } } }
 ```
 
-A project widget placed inside this one (a `WB_Text_Button`) exposes the variables its author
-ticked **Instance Editable** — that is how its label is set (`InText` or similar). If the name is
-wrong, the error lists what that control can take; pick from that list. A variable that exists but
-is not Instance Editable is refused with that reason: tell the user to tick it, do not work around it.
+放在这个 Widget 里的工程 Widget（如 `WB_Text_Button`）会暴露其作者
+勾选了 **Instance Editable** 的变量——它的标签就是这样设置的（`InText` 之类）。
+如果名字不对，错误里会列出该控件能接受的名字；从中选择。存在但
+没有勾 Instance Editable 的变量会被拒绝并说明原因：告诉用户去勾选，不要绕过。
 
-When a call fails, read the `error` and the `hint` in the return: they say whether the control was
-not found, the value type was wrong, or that control type simply has no such property. Retrying
-with a different property name is not a fix.
+调用失败时，读返回里的 `error` 和 `hint`：它们会说明是控件
+没找到、值类型不对，还是该控件类型根本没有这个属性。换个
+属性名重试不是修复办法。
 
-## Updating text at runtime: `TextBlock.SetText`, never `SetTextPropertyByName`
+## 运行时更新文本：用 `TextBlock.SetText`，绝不用 `SetTextPropertyByName`
 
-A score that has to change while the game runs is set in the Blueprint graph, not here. Use the
-control's own member function — `TextBlock.SetText`, `ProgressBar.SetPercent`,
-`Border.SetBrushColor` — written straight into `blueprint_apply_graph` as
-`member_name: "TextBlock.SetText"`.
+游戏运行中要变化的分数，是在 Blueprint 图里设置的，不是在这里。用
+控件自己的成员函数——`TextBlock.SetText`、`ProgressBar.SetPercent`、
+`Border.SetBrushColor`——直接写进 `blueprint_apply_graph`，
+写成 `member_name: "TextBlock.SetText"`。
 
-`blueprint_search_nodes` **will not find these**. Its range is function libraries plus the
-Blueprint's own parent chain, and a control class is neither. Searching for `SetText` returns
-`KismetSystemLibrary.SetTextPropertyByName` instead — and that node is a trap: it writes the
-field by reflection without telling Slate, so the value changes and **the screen never repaints**.
-The variable reads back correctly while the user stares at the old number.
+`blueprint_search_nodes` **找不到这些**。它的范围是函数库加上
+Blueprint 自己的父类链，而控件类两者都不是。搜 `SetText` 返回的
+是 `KismetSystemLibrary.SetTextPropertyByName`——那个节点是陷阱：它通过反射写
+字段，不通知 Slate，值变了，但**屏幕永远不会重绘**。
+变量读回来是对的，用户却盯着旧数字。
 
-Not finding a function in the search does not mean it does not exist. Write the class name
-yourself.
+搜索里没找到某个函数，不代表它不存在。自己写出类名。
 
-## Getting it on screen in the game
+## 让它在游戏里显示出来
 
-A Widget Blueprint shows nothing until something creates it and adds it to the viewport. Write
-that into the player's Blueprint (the player Character or PlayerController), on BeginPlay:
+Widget Blueprint 在有东西创建它并把它加到视口之前，什么都不会显示。
+把这一步写进玩家的 Blueprint（玩家 Character 或 PlayerController），放在 BeginPlay 上：
 
 ```json
 {
@@ -181,51 +180,51 @@ that into the player's Blueprint (the player Character or PlayerController), on 
 }
 ```
 
-- `target_class` sets the widget class and gives the return pin that exact type, so later nodes
-  can call the widget's own functions. It must be a Widget Blueprint; actors use `SpawnActor`.
-- `AddToViewport` needs the `UserWidget.` prefix; without it the lookup only searches the
-  Blueprint's own class.
-- After `blueprint_compile`, run `ue_playtest` and look at the screenshot: the widget should be
-  on screen. Compiling only proves the graph is valid.
-- Keep the return value in a variable if anything later updates or closes it
-  (`Widget.RemoveFromParent`).
-- A menu also needs input routed to it: `WidgetBlueprintLibrary.SetInputMode_UIOnlyEx` (or
-  `SetInputMode_GameAndUIEx`) with the player controller, plus `VariableSet`
-  `PlayerController.bShowMouseCursor` = true. Closing it reverses both
-  (`SetInputMode_GameOnly`). Without this the menu draws but the game keeps the mouse.
+- `target_class` 设定 Widget 类，并给返回引脚那个确切的类型，这样后面的节点
+  可以调用该 Widget 自己的函数。它必须是 Widget Blueprint；Actor 用 `SpawnActor`。
+- `AddToViewport` 需要 `UserWidget.` 前缀；没有的话，查找只会在
+  Blueprint 自己的类里搜。
+- `blueprint_compile` 之后，运行 `ue_playtest` 并看截图：Widget 应当
+  显示在屏幕上。编译只能证明图是合法的。
+- 之后有东西要更新或关闭它的话，把返回值存进变量
+  （`Widget.RemoveFromParent`）。
+- 菜单还需要把输入路由给它：用 `WidgetBlueprintLibrary.SetInputMode_UIOnlyEx`（或
+  `SetInputMode_GameAndUIEx`）加上 player controller，再用 `VariableSet`
+  把 `PlayerController.bShowMouseCursor` 设为 true。关闭时两者都要还原
+  （`SetInputMode_GameOnly`）。没有这一步，菜单能画出来，但鼠标仍被游戏占着。
 
-## Checking it actually shows on screen
+## 检查它确实显示在屏幕上
 
-`widget_preview` renders the widget asset and is the right check for layout, colour and sizing.
+`widget_preview` 渲染的是 Widget 资产，用来检查布局、颜色和尺寸是对的。
 
-For "is my HUD really up during play", the **default** paths of `ue_screenshot` and `ue_playtest`
-are useless: those render the scene, and UMG is a layer drawn on top of it. A clean-looking
-screenshot with no HUD in it proves nothing. Three things that do work:
+对于"我的 HUD 在游戏里真的出来了吗"，`ue_screenshot` 和 `ue_playtest` 的**默认**方式
+没用：它们渲染的是场景，而 UMG 是画在场景上面的一层。一张看起来干净、
+没有 HUD 的截图什么也证明不了。三种有效的办法：
 
-- `ue_screenshot` with `show_ui: true` — grabs the editor window as the user sees it, PIE
-  viewport and HUD included.
-- `ue_playtest` with `frame_mode: "window"` and `frames: 6` — same pixels, but sampled over the
-  whole run and stitched into one timeline image. This is the only way to see a HUD that appears,
-  changes or disappears *while the game runs* — a single frame cannot tell "never showed up"
-  from "showed up and went away". The editor's panels are in those frames too, so the game area
-  is only part of each cell; read numbers off it only if they are large.
-- Ask the user to press Play and tell you what the screen says.
+- `ue_screenshot` 加 `show_ui: true` —— 抓取用户看到的编辑器窗口，
+  包括 PIE 视口和 HUD。
+- `ue_playtest` 加 `frame_mode: "window"` 和 `frames: 6` —— 同样的像素，但在
+  整个运行过程中采样，拼成一张时间线图像。这是看到*游戏运行期间*
+  出现、变化或消失的 HUD 的唯一办法——单帧无法区分"从未出现"
+  和"出现过又消失了"。这些帧里也包含编辑器的面板，所以游戏区域
+  只占每个格子的一部分；只有数字很大时才从图里读数。
+- 请用户按 Play，并告诉你屏幕上写的是什么。
 
-Reading the TextBlock's `Text` property back is **not** evidence that the text is on screen —
-that is exactly the false positive `SetTextPropertyByName` produces. Say what you verified and
-how; do not report a runtime UI as confirmed on the strength of a property read.
+读回 TextBlock 的 `Text` 属性**不是**文字已经显示在屏幕上的证据——
+那正是 `SetTextPropertyByName` 产生的误报。说清楚你验证了什么、
+怎么验证的；不要仅凭读了一个属性，就把运行时 UI 汇报为已确认。
 
-## Changing a UI the user already has
+## 修改用户已有的 UI
 
-Most requests are about an existing screen, not a new one: "make the login button look like the
-nav buttons", "remove that panel". Read it first with `widget_get_hierarchy`, then change it in
-place. Do not add a second control next to the old one and leave the old one for the user.
+大多数请求针对的是已有界面，不是新界面："让登录按钮看起来像
+导航按钮"、"把那个面板删掉"。先用 `widget_get_hierarchy` 读取，再原地
+修改。不要在旧控件旁边再加一个新的，把旧的留给用户处理。
 
-**Swap a control for another type** with `widget_replace`. Name, slot (position, anchors, size,
-alignment, padding), visibility and enabled state stay; children move over if the new type can
-hold them. Events bound to the old control are moved to the new class's event and the logic wired
-after them stays connected. When the new class has no event of the same name the plugin refuses
-and lists what it can bind — pass `event_map`:
+**把控件换成另一种类型**用 `widget_replace`。名称、slot（位置、锚点、大小、
+对齐、内边距）、可见性和启用状态都保留；新类型装得下的话，子级会一起移过去。
+绑定在旧控件上的事件会转移到新类的事件上，接在它们后面的逻辑
+保持连接。新类没有同名事件时，插件会拒绝，
+并列出它能绑定的事件——此时传 `event_map`：
 
 ```
 widget_replace  path: "/Game/UI/WB_StartScreen", widget_name: "Btn_Login",
@@ -234,43 +233,44 @@ widget_replace  path: "/Game/UI/WB_StartScreen", widget_name: "Btn_Login",
                 drop_children: true
 ```
 
-A plain `Button` holds its label as a child `TextBlock`; a CommonUI button usually has no slot for
-it, so the replace is refused until you pass `drop_children: true`. The receipt gives the label
-text it dropped and the new control's `editable_properties`: set the label there with
-`widget_set_property` (`InText` or whatever the list says). Then `blueprint_compile` — nodes that
-called functions only the old class had show up as compile errors — and `widget_preview`.
+普通 `Button` 把标签作为子级 `TextBlock` 存放；CommonUI 按钮通常没有放它的
+slot，所以替换会被拒绝，直到你传 `drop_children: true`。回执会给出
+被丢弃的标签文本，以及新控件的 `editable_properties`：用
+`widget_set_property` 在那里设置标签（`InText` 或列表里写的任何名字）。然后
+`blueprint_compile`——调用了只有旧类才有的函数的节点会显示为编译错误——再
+`widget_preview`。
 
-A refused call changed nothing; add what it asks for and call again.
+被拒绝的调用不会改变任何东西；补上它要求的内容，再调用一次。
 
-**Delete a control** with `widget_remove`. Its children go with it. If the graph still uses any of
-them it refuses and lists the nodes; `force: true` removes those nodes too (logic wired after a
-removed event stays in the graph, disconnected).
+**删除控件**用 `widget_remove`。它的子级一并删除。如果图里仍在使用其中任何一个，
+它会拒绝并列出这些节点；`force: true` 会把这些节点也一起删掉（接在被
+删事件后面的逻辑会留在图里，处于断开状态）。
 
-## Button clicks
+## 按钮点击
 
-`blueprint_component_event` binds them: `blueprint_path` is the Widget Blueprint, `component_name`
-is the control's name. `action: "list"` shows what the control can bind; a plain `Button` has
-`OnClicked`, a CommonUI button `OnButtonBaseClicked`. `action: "add"` returns the event node and
-its pins — wire `then` to the logic with `blueprint_apply_graph`. The control becomes a variable
-automatically.
+`blueprint_component_event` 负责绑定：`blueprint_path` 是 Widget Blueprint，`component_name`
+是控件的名称。`action: "list"` 显示该控件能绑定什么；普通 `Button` 有
+`OnClicked`，CommonUI 按钮是 `OnButtonBaseClicked`。`action: "add"` 返回事件节点和
+它的引脚——用 `blueprint_apply_graph` 把 `then` 接到逻辑上。该控件会自动
+成为变量。
 
-## Exposing controls to Blueprint
+## 把控件暴露给 Blueprint
 
-A control is only reachable from the Widget Blueprint's graph if it is a variable.
-`widget_make_variable` does that; `widget_get_hierarchy` reports `is_variable` so you can check.
+控件只有成为变量，才能从 Widget Blueprint 的图里访问到。
+`widget_make_variable` 负责这件事；`widget_get_hierarchy` 会报告 `is_variable`，方便你检查。
 
-Any control the game needs to update at runtime — a health bar's `Percent`, a score `TextBlock` —
-must be exposed. `variable_name` renames the control the way the editor does: nodes that get/set it
-and events bound to it follow the new name. A name already taken is refused — pick another. If the
-receipt says `graph_references_updated: false`, the nodes it lists still use the old name; fix those.
-Values set with `widget_set_property` are just the design-time defaults;
-they are what the user sees in the editor, not what the game will show.
+游戏在运行时需要更新的任何控件——血条的 `Percent`、分数 `TextBlock`——
+都必须暴露。`variable_name` 像编辑器一样重命名控件：读写它的节点
+和绑定在它上面的事件都会跟着用新名字。名字已被占用会被拒绝——换一个。如果
+回执里写 `graph_references_updated: false`，它列出的节点仍在用旧名字；去修好它们。
+用 `widget_set_property` 设置的值只是设计时默认值；
+是用户在编辑器里看到的，不是游戏运行时会显示的。
 
-## Reading the structure back
+## 读回结构
 
-`widget_get_hierarchy` returns each control's `slot_data` with the resolved `position`, `size`
-and `anchors` — use it to confirm layout actually applied.
+`widget_get_hierarchy` 返回每个控件的 `slot_data`，其中有解析后的 `position`、`size`
+和 `anchors`——用它确认布局确实生效了。
 
-`visibility` is the design-time `ESlateVisibility` value (`Visible`,
-`SelfHitTestInvisible`, `Hidden`, `Collapsed`). A CanvasPanel root normally reports
-`SelfHitTestInvisible` — that is correct and not something to fix.
+`visibility` 是设计时的 `ESlateVisibility` 值（`Visible`、
+`SelfHitTestInvisible`、`Hidden`、`Collapsed`）。CanvasPanel 根通常报告
+`SelfHitTestInvisible`——这是正确的，不需要修。

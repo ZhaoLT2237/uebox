@@ -3,325 +3,321 @@ name: ue-actor-placement
 description: Place, query, move, re-parameterise and delete actors in the open level — one at a time or in bulk by selector. Use when the user wants things put into or changed in the scene. Do not use for editing Blueprint assets, or for importing the meshes themselves.
 ---
 
-# Actor placement and scene edits
+# Actor 放置与场景编辑
 
-Verified against UE 5.5.4 with UnrealAgentLink: spawn → query → inspect → set property →
-bulk transform → delete, checked by reading the scene back rather than trusting the return value.
+已在 UE 5.5.4 + UnrealAgentLink 上验证：spawn → query → inspect → set property →
+批量 transform → delete，验证方式是把场景读回来，而不是相信返回值。
 
-## Units: every length is centimetres
+## 单位：所有长度都是厘米
 
-**1 metre = 100.** A 13 m building is `1300`. Two props 20 m apart differ by `2000`.
-This applies to `location`, to `bounds`, and to anything else that is a length.
-`scale` is a multiplier and `rotation` is degrees — neither converts.
+**1 米 = 100。** 13 米的建筑是 `1300`。两个相距 20 米的道具，数值相差 `2000`。
+这适用于 `location`、`bounds`，以及其他所有长度。
+`scale` 是倍数，`rotation` 是角度，这两个都不用换算。
 
-Any number that came from Blender, a reference image, a floor plan, or your own reasoning
-about how big something should be is **in metres, and must be multiplied by 100** before it
-goes into a tool. Nothing enforces this. Skip the step and every tool still returns
-`success` — the scene is just 100× too small, piled up near the origin.
+任何来自 Blender、参考图、平面图，或者你自己推断「这东西该多大」的数字，都是**以米为单位，
+必须乘以 100** 再传给工具。没有任何机制强制这一点。跳过这一步，每个工具仍然都会返回
+`success`，只是场景整体小了 100 倍，堆在原点附近。
 
-This has actually happened: 23 assets, 72 actors, a whole reference scene laid out in metres
-and fed straight in. Several rounds of "verification" passed because the check being run was
-*"does what I read back match what I wrote?"* It did. **Self-consistency cannot detect a unit
-error** — both sides are wrong in exactly the same way. Only an external reference catches it.
+这种事真的发生过：23 个资产、72 个 Actor，整个参考场景按米来布置，
+直接送了进去。好几轮「验证」都通过了，因为实际在跑的检查是
+「读回来的和我写进去的一致吗？」它们确实一致。**自洽性检查发现不了单位错误**：
+两边错得一模一样。只有外部参照才能发现。
 
-So use one:
+所以要用一个外部参照：
 
-1. **Before laying anything out**, spawn a `cube` preset at the origin with default scale.
-   It is exactly 100 cm on each side. Read it back with `return_bounds: true` and confirm the
-   bounds come back as `100 × 100 × 100`. That pins the unit for the rest of the session.
-2. **After a bulk placement**, read the message tail. `ue_spawn_actor`, `ue_set_transform` and
-   `ue_get_actor` all report the placement span **converted to metres**. Compare it against the
-   scene you meant to build. A city block that spans 0.4 m is not a rounding error.
-3. If the span is two orders of magnitude off, it is metres-vs-centimetres. Fix it in one call —
-   `{ filter: {} }` with `operation: { multiply: { location: { x: 100, y: 100, z: 100 } } }` —
-   rather than nudging actors one at a time.
+1. **布置任何东西之前**，在原点生成一个 `cube` 预设，保持默认缩放。
+   它每边正好是 100 cm。用 `return_bounds: true` 读回来，确认
+   bounds 是 `100 × 100 × 100`。这就在本次会话剩下的时间里确定了单位。
+2. **批量放置之后**，读消息末尾。`ue_spawn_actor`、`ue_set_transform` 和
+   `ue_get_actor` 都会报告**换算成米**的放置跨度。把它和你想搭建的
+   场景对比。跨度只有 0.4 米的城市街区，不是舍入误差。
+3. 如果跨度差了两个数量级，就是米和厘米搞混了。一次调用就能修好：
+   `{ filter: {} }` 配 `operation: { multiply: { location: { x: 100, y: 100, z: 100 } } }`，
+   不要一个个去微调 Actor。
 
-## When the user says it looks wrong
+## 用户说看起来不对的时候
 
-Believe them, and suspect the coordinate system first. The user is looking at the viewport;
-you are looking at numbers that are internally consistent. When those two disagree, the numbers
-are the weaker evidence — they cannot distinguish a correct layout from one that is uniformly
-100× off.
+要相信用户，并且首先怀疑坐标系。用户看的是视口；
+你看的是内部自洽的数字。两者矛盾时，数字是较弱的证据：
+它们分辨不出正确的布局和整体偏了 100 倍的布局。
 
-Do not answer a visual report with a data argument. "The transforms read back correctly" is
-not a rebuttal to "everything is tiny and stacked up" — both can be true at once, and when they
-are, the unit convention is the thing that is wrong. Check the span in metres, or ask the user
-for a screenshot, before offering any other theory.
+不要用数据来反驳视觉上的反馈。「transform 读回来是对的」
+反驳不了「所有东西都很小，还堆在一起」：两者可以同时成立，而同时成立时，
+错的就是单位约定。先检查以米为单位的跨度，或者请用户发截图，再提出其他任何推测。
 
-Do not rely on `ue_screenshot` alone to settle this either. Check its `camera_source` field
-first: `fallback` means it could not find the editor viewport and used an arbitrary camera, so
-the framing proves nothing about what is or is not in the scene. Aim with `ue_focus_viewport`
-and shoot again, or ask the user to send their own screenshot.
+也不要只靠 `ue_screenshot` 来下结论。先看它的 `camera_source` 字段：
+`fallback` 表示它找不到编辑器视口，用了一个任意的相机，
+所以画面构图无法说明场景里有什么、没有什么。用 `ue_focus_viewport` 对准
+再拍一次，或者请用户发他们自己的截图。
 
-## The selector is the whole game
+## 选择器就是一切
 
-Every tool except `ue_spawn_actor` takes a `targets` selector. Four forms:
+除 `ue_spawn_actor` 外，每个工具都接受 `targets` 选择器。有四种形式：
 
 ```
-{ selection: true }                        whatever the user has selected right now
-{ names:  ["MyCube", "MySphere"] }        exact actor labels
+{ selection: true }                        用户此刻选中的东西
+{ names:  ["MyCube", "MySphere"] }        精确的 Actor label
 { paths:  ["/Game/.../PersistentLevel.X"] }
-{ filter: { class: "PointLight" } }        also: name_pattern, exclude_classes
+{ filter: { class: "PointLight" } }        还有：name_pattern、exclude_classes
 ```
 
-**`selection: true` is the answer to every demonstrative.** "这个"、"我选中的那个"、
-"this one" — the user is pointing at the viewport or the World Outliner (they are the same
-selection set). Do not write Python against `EditorActorSubsystem` to read it, and do not try
-to work out which actor they meant from context: pass `selection: true` and the engine tells
-you. If nothing is selected you get `count: 0` with a message saying so — ask the user to
-select something rather than falling back to a guess.
+**`selection: true` 能回答所有指示代词。**「这个」、「我选中的那个」、
+"this one"：用户指的是视口或 World Outliner（两者是同一个
+选择集）。不要写 Python 去调用 `EditorActorSubsystem` 来读它，也不要试图
+根据上下文推断他们指哪个 Actor：传 `selection: true`，引擎会告诉
+你。如果没选中任何东西，会得到 `count: 0` 和一条说明消息，这时请用户
+先选中东西，不要退回去瞎猜。
 
-It combines with the other forms; `{ selection: true, names: ["Floor"] }` is the union.
+它可以和其他形式组合；`{ selection: true, names: ["Floor"] }` 取并集。
 
-**Match on the label, not the internal object name.** The label is what the World Outliner
-shows and what every tool reports back. An actor spawned as `UACube` may live at
-`…PersistentLevel.UACube_1` — feeding that internal name into a selector finds nothing.
+**按 label 匹配，不要用内部对象名。** label 是 World Outliner
+显示的名字，也是每个工具回报的名字。生成时叫 `UACube` 的 Actor，内部名可能是
+`…PersistentLevel.UACube_1`：把这个内部名传给选择器，什么也找不到。
 
-When you are unsure of exact labels, use `filter.name_pattern` (`"UA*"`) rather than guessing
-`names`. It is the difference between a working call and a 404.
+不确定准确的 label 时，用 `filter.name_pattern`（`"UA*"`），不要去猜
+`names`。这就是调用成功和 404 的区别。
 
-**Names that matched nothing come back in `unmatched_targets`.** Pass seven names, six exist:
-the call still succeeds, operates on six, and lists the seventh with a ⚠️ in the message. That
-is not a soft warning to skim past — on `ue_destroy_actor` it means one actor you meant to
-delete is still there, and on `ue_focus_viewport` it means the screenshot you are about to
-take is missing something. Read the line back to the user rather than reporting "done".
+**没有匹配到的名字会出现在 `unmatched_targets` 里。** 传七个名字、其中六个存在：
+调用仍然成功，对六个执行操作，并在消息里用 ⚠️ 列出第七个。这
+不是可以略过的轻度警告：对 `ue_destroy_actor` 来说，它表示你想
+删的一个 Actor 还在；对 `ue_focus_viewport` 来说，它表示你马上要拍的截图缺了东西。
+把这一行转述给用户，不要只报告「完成」。
 
-## Spawn
+## 生成
 
-`ue_spawn_actor` has **no required fields** in its schema but rejects an empty call. Supply
-either a single actor (`class` + `name` + optionally `mesh`, `location`, `rotation`, `scale`)
-or several at once via `instances`. One call with an `instances` array is a single round-trip —
-use it for more than one actor rather than looping.
+`ue_spawn_actor` 的 schema 里**没有必填字段**，但会拒绝空调用。要提供
+单个 Actor（`class` + `name`，可选 `mesh`、`location`、`rotation`、`scale`），
+或者用 `instances` 一次提供多个。一次带 `instances` 数组的调用只需一次往返：
+超过一个 Actor 时就用它，不要循环调用。
 
-**50 instances per call, maximum.** That is the engine-side cap (`ual.MaxBatchCreate`) and
-going over it rejects the *whole* batch, not just the extras. Laying out 200 props is four
-calls of 50, not one call of 200.
+**每次调用最多 50 个实例。** 这是引擎侧的上限（`ual.MaxBatchCreate`），
+超出会拒绝**整批**，而不只是多出来的部分。布置 200 个道具是 4 次每次 50 个，
+而不是一次 200 个。
 
-## Modular kits: read the pivot before you compute a single coordinate
+## 模块化套件：先读 pivot，再算任何坐标
 
-> For a **row** of objects — a street, a fence, a shelf — skip this arithmetic entirely and use
-> `ue_set_transform`'s `arrange` operation (see "Laying out a row" below). It works off measured
-> bounding boxes, so the pivot cannot trip it up. The rest of this section is for single objects
-> and for "this one edge must sit at this coordinate".
+> 对于一**排**物体：街道、栅栏、货架，完全跳过这里的算术，改用
+> `ue_set_transform` 的 `arrange` 操作（见下面的「布置一排」）。它基于实测的
+> 包围盒，所以 pivot 不会影响它。本节剩下的内容适用于单个物体，
+> 以及「这条边必须落在这个坐标」的情况。
 
-A floor, four walls and a ceiling only line up if you know **where each mesh's origin sits
-relative to its geometry**. That convention is not uniform, not even inside one asset pack:
-floors are often pivoted at a corner and extend towards +X/+Y, while walls and ceilings are
-centred. Assume "centred" for all of them and you get a ceiling hovering outside the walls
-and a door lying flat on the ground — which is exactly what happened on a real run that then
-spent eight extra round-trips reverse-engineering the truth.
+地板、四面墙和天花板，只有知道**每个 mesh 的原点相对于
+它的几何体在哪里**，才能对齐。这个约定并不统一，同一个资产包里也不统一：
+地板的 pivot 常在一个角上、向 +X/+Y 延伸，而墙和天花板
+是居中的。把它们全当作「居中」，就会得到悬在墙外的天花板
+和平躺在地上的门，一次真实的运行里就是这样，之后又花了八次往返
+才反推出真相。
 
-Two places give it to you, both read-only:
+有两个地方能直接告诉你，都是只读的：
 
-- **Before spawning** — `mesh_describe` on the asset prints an 原点 line: which axes are
-  centred, which are flush against an end, and the two corner points in asset space. The
-  `location` you pass to `ue_spawn_actor` lands the *origin*, so a mesh flush at -Z sits on
-  the floor at `z: 0` while a centred one needs `z: height / 2`.
-- **After spawning** — `ue_get_actor` with `return_bounds: true` adds `bounds_min`,
-  `bounds_max` and `pivot_offset` (= location − bounds_min) in world space.
+- **生成之前**：对资产调用 `mesh_describe`，会输出一行「原点」：哪些轴是
+  居中的，哪些紧贴一端，以及资产空间中的两个角点。传给 `ue_spawn_actor` 的
+  `location` 放置的是*原点*，所以贴着 -Z 的 mesh 在 `z: 0` 时就落在
+  地面上，而居中的 mesh 需要 `z: height / 2`。
+- **生成之后**：`ue_get_actor` 配 `return_bounds: true`，会在世界空间中额外给出 `bounds_min`、
+  `bounds_max` 和 `pivot_offset`（= location − bounds_min）。
 
-**Do not use `ue_focus_viewport` to work this out.** It flies the user's camera, changes their
-selection, and only reports the union box of everything you passed it — three side effects for
-a number two read-only tools already hand you.
+**不要用 `ue_focus_viewport` 来算这个。** 它会移动用户的相机、改变他们的
+选择，而且只报告你传给它的所有东西的并集包围盒：为了一个
+两个只读工具已经给你的数字，付出三个副作用。
 
-Give `mesh` a real asset path (`/Engine/BasicShapes/Cube.Cube`) when the user wants to see
-something. A `StaticMeshActor` with no mesh assigned is invisible, and later material
-operations will silently skip it.
+用户想看到东西时，给 `mesh` 一个真实的资产路径（`/Engine/BasicShapes/Cube.Cube`）。
+没有指定 mesh 的 `StaticMeshActor` 是不可见的，之后的材质
+操作也会悄悄跳过它。
 
-## Reading the scene back
+## 把场景读回来
 
-`ue_get_actor` with `return_transform: true` gives you positions. **A query that matches nothing
-returns `count: 0`, not an error** — so it is safe to use as an existence check before acting.
+`ue_get_actor` 配 `return_transform: true` 给你位置。**什么都没匹配到的查询
+返回 `count: 0`，不是错误**，所以操作之前可以用它做存在性检查。
 
-Do this after any bulk change. `ue_set_transform` reporting success does not prove the actors
-moved; read the transforms back and confirm the numbers changed as intended.
+任何批量修改之后都要这样做。`ue_set_transform` 报告成功并不能证明 Actor
+移动了；把 transform 读回来，确认数字按预期改变了。
 
-`return_bounds: true` gives the **full** world-space size (length × width × height, in
-centimetres) — not a half-extent, not a pair of corner points. Doubling it to "get the full
-size" produces an object twice as big as the real one. It already includes the actor's scale
-and rotation.
+`return_bounds: true` 给出的是**完整**的世界空间尺寸（长 × 宽 × 高，单位
+厘米），不是半范围，也不是一对角点。把它翻倍来「得到完整
+尺寸」，会得到一个比真实物体大一倍的物体。它已经包含了 Actor 的缩放
+和旋转。
 
-For a Blueprint instance, the reported `class` (`BP_Door_C`) is a class name, not an asset
-path. The same result carries `blueprint_path` (`/Game/PartyMVP/Props/BP_Door`) — hand that
-straight to `blueprint_describe`. Searching the content browser for something that looks like
-the class name costs two extra round-trips and lands on the wrong asset when the name repeats.
+对于 Blueprint 实例，报告的 `class`（`BP_Door_C`）是类名，不是资产
+路径。同一个结果里带有 `blueprint_path`（`/Game/PartyMVP/Props/BP_Door`）：直接
+交给 `blueprint_describe`。去内容浏览器里搜一个看起来像
+类名的东西，要多花两次往返，而且名字重复时会找到错误的资产。
 
-## Transforms
+## Transform
 
-`ue_set_transform` takes `targets` plus an `operation`. Its two parameters are typed as "any"
-in the schema, so the shapes only exist in the tool description — read it before calling.
+`ue_set_transform` 接受 `targets` 加一个 `operation`。它的两个参数在
+schema 里的类型是 "any"，所以具体形状只存在于工具描述里：调用前先读它。
 
 ```
-{ set:      { location: { z: 200 } } }     absolute — 200 cm = 2 m
-{ add:      { location: { z: 50 } } }      relative (0.5 m), negatives allowed
-{ multiply: { scale: { x: 2, y: 2, z: 2 } } }        multiplier, not a length
-{ multiply: { location: { x: 100, y: 100, z: 100 } } } the metres→cm rescue
-{ space: "Local", add: { ... } }           default space is World
-{ snap_to_floor: true }                    on the operation itself, never inside `set`
-{ arrange: { axis, gap, start?, align? } } lay a set out along one axis, no overlap
+{ set:      { location: { z: 200 } } }     绝对值：200 cm = 2 m
+{ add:      { location: { z: 50 } } }      相对值（0.5 m），可以为负
+{ multiply: { scale: { x: 2, y: 2, z: 2 } } }        倍数，不是长度
+{ multiply: { location: { x: 100, y: 100, z: 100 } } } 米→厘米的补救
+{ space: "Local", add: { ... } }           默认空间是 World
+{ snap_to_floor: true }                    写在 operation 本身上，绝不能放进 `set`
+{ arrange: { axis, gap, start?, align? } } 把一组物体沿一个轴排开，不重叠
 ```
 
-### Laying out a row — do not compute the spacing yourself
+### 布置一排：不要自己算间距
 
-`arrange` is the operation for "put these N things in a line": a street of houses, a fence, a
-shelf of props.
+`arrange` 就是用来做「把这 N 个东西排成一行」的操作：一条街的房子、栅栏、
+一个货架的道具。
 
 ```
 { arrange: { axis: "y", gap: 200, start: -800,
              align: { axis: "x", edge: "min", value: -1310 } } }
 ```
 
-`gap` is **edge to edge on the real bounding box**, so objects of different sizes never overlap
-and never leave a gap you did not ask for. `align` pins each object's `min`/`max`/`center` to a
-line on a second axis — that is how you get a row flush against a road or a wall. Without
-`start` the row is laid out in place, beginning at the current front-most edge. With
-`targets.names` the order you wrote is the order on the ground.
+`gap` 是**按真实包围盒算的边到边距离**，所以大小不同的物体既不会重叠，
+也不会留下你没要求的缝隙。`align` 把每个物体的 `min`/`max`/`center` 钉在
+第二个轴的一条线上，这样就能让一排物体紧贴马路或墙。不给
+`start` 时，这一排原地布置，从当前最靠前的边开始。用 `targets.names` 时，
+你写的顺序就是它们在地面上的顺序。
 
-**This replaces the pivot arithmetic in the section above for rows.** Computing `x += width +
-gap` from `mesh_describe` is where placement actually goes wrong: the origin sits in a different
-spot on every asset, so the arithmetic is right for half your kit and silently wrong for the
-other half. `arrange` never touches the origin — it pushes each object's measured `min` edge to
-a cursor — so that whole class of failure does not exist. Read the pivot section for single
-objects and for "this edge must sit at this coordinate" cases; use `arrange` for rows.
+**对于一排物体，它取代了上一节的 pivot 算术。** 用 `mesh_describe` 的结果去算 `x += width +
+gap`，正是放置真正出错的地方：每个资产的原点位置都不一样，所以这套算术
+对你的一半套件是对的，对另一半悄悄出错。`arrange` 从不碰原点，它把每个物体实测的 `min` 边
+推到游标位置，所以这一整类错误根本不会出现。单个物体和「这条边必须落在这个坐标」的情况，
+读 pivot 那一节；排成一排就用 `arrange`。
 
-Limits worth knowing before you call it: 100 actors per call, mutually exclusive with
-`set`/`add`/`multiply`/`snap_to_floor` (arrange first, then snap in a second call), and it
-refuses rather than half-doing the job — an unresolved name, or a mix of `names` with
-`filter`/`paths`, comes back as an error naming what it could not place. If a move fails
-part-way it says how many already moved and gives you the `start` to pass on the retry.
+调用前值得了解的限制：每次调用 100 个 Actor，和
+`set`/`add`/`multiply`/`snap_to_floor` 互斥（先 arrange，再用第二次调用贴地），
+而且它宁可拒绝也不会只做一半：有解析不了的名字，或者 `names` 与
+`filter`/`paths` 混用，都会返回错误并指出它放不了什么。如果移动做到一半失败，
+它会告诉你已经移动了多少个，并给出重试时要传的 `start`。
 
-Undo is **one entry per actor**, not one per call, because each actor is moved by its own
-command. Arranging 20 buildings puts 20 entries on the stack — `ue_undo` with `steps: 1` will
-put back exactly one of them.
+Undo 是**每个 Actor 一条记录**，不是每次调用一条，因为每个 Actor 是由各自的
+命令移动的。arrange 20 栋建筑会在栈上放 20 条记录，`ue_undo` 配 `steps: 1`
+只会恢复其中一条。
 
-### Putting something on the ground
+### 把东西放到地面上
 
-`snap_to_floor` traces straight down from the bottom of the actor's bounds and lands that
-bottom on the first surface it hits (`WorldStatic` first, then `Visibility`). It can be the
-only field in the operation, or ride along with `set`/`add`.
+`snap_to_floor` 从 Actor 包围盒的底部向正下方做射线检测，把这个
+底部落在碰到的第一个表面上（先 `WorldStatic`，再 `Visibility`）。它可以是
+operation 里唯一的字段，也可以和 `set`/`add` 一起用。
 
-Two things to know, both of which cost real round-trips on a real machine:
+两点要注意，都在真实机器上白白多花过往返：
 
-- **Writing it inside `set` is rejected** (400). It belongs on the operation.
-- **A miss leaves the actor exactly where it was**, and the readback says so out loud
-  (`⚠️ 贴地：… 位置没有变`). That happens when the ground mesh has no collision. Do not
-  read a plain success as "it is on the floor" — read the snap line.
+- **把它写在 `set` 里会被拒绝**（400）。它属于 operation 本身。
+- **没命中时 Actor 保持原位**，回读会明确说出来
+  （`⚠️ 贴地：… 位置没有变`）。地面 mesh 没有碰撞时就会这样。不要把
+  单纯的 success 当成「它已经在地上了」：要读贴地那一行。
 
-**The top of a bounding box is not the walkable surface.** A road mesh whose bounds top is
-`+36` can still be walked on at `z≈0`; the difference is geometry above the road surface
-(kerbs, signage) inflating the box. Deducing ground height from `bounds_max.z` floats
-characters in the air. Prefer `snap_to_floor`; if it misses, read `bounds_min.z` of a prop
-that is visibly already resting on the ground (a barrel, a lamp post) and use that.
+**包围盒的顶面不是可行走的表面。** 一个 bounds 顶面是
+`+36` 的道路 mesh，仍然可以在 `z≈0` 上行走；差值来自道路表面以上的几何体
+（路缘、标志牌）把包围盒撑大了。从 `bounds_max.z` 推算地面高度，
+会让角色悬在半空。优先用 `snap_to_floor`；如果没命中，读一个明显已经落在地上的
+道具（木桶、路灯杆）的 `bounds_min.z` 来用。
 
-One operation applies to every actor the selector matched, which is what makes "raise all the
-lights by 50" a single call. It also means a sloppy selector changes more than intended —
-run `ue_get_actor` with the same selector first and tell the user the count before mutating.
+一个 operation 会作用于选择器匹配到的每个 Actor，所以「把所有
+灯抬高 50」才能一次调用完成。这也意味着选择器草率就会改到比预期更多的东西：
+先用同样的选择器跑 `ue_get_actor`，在修改前把数量告诉用户。
 
-## Anything game logic moves must be Movable
+## 凡是游戏逻辑会移动的，必须是 Movable
 
-A door, a lift, a pickup that bobs: if logic moves it at runtime, its root component must be
-`Movable`. A `Static` one simply does not move — nothing fails, and the only trace is a
-"has to be 'Movable'" warning in the **PIE** Message Log. Preset meshes (`cube`, `sphere`, …)
-spawn as `StaticMeshActor`, which starts `Static`.
+门、升降机、上下浮动的拾取物：只要运行时由逻辑移动它，它的根组件必须是
+`Movable`。`Static` 的就是不会动，什么都不会报错，唯一的痕迹是
+**PIE** Message Log 里一条 "has to be 'Movable'" 的警告。预设 mesh（`cube`、`sphere` 等）
+生成为 `StaticMeshActor`，初始是 `Static`。
 
-- placed actor: `ue_set_property` with `properties: { "Mobility": "Movable" }`
-- Blueprint actor: `blueprint_set_property` with `component_name` set to the component that
-  moves — fixes every instance that has not overridden it
-- read it back: `ue_inspect_components` with `properties: ["Mobility"]`
-- after the playtest that should move it: `ue_message_log { action: "get", category: "PIE" }`
-  has no Movable warning
+- 已放置的 Actor：`ue_set_property`，`properties: { "Mobility": "Movable" }`
+- Blueprint Actor：`blueprint_set_property`，`component_name` 填会移动的那个组件，
+  这会修正所有没有覆盖该值的实例
+- 读回来：`ue_inspect_components`，`properties: ["Mobility"]`
+- 在应该让它移动的试玩之后：`ue_message_log { action: "get", category: "PIE" }`
+  里没有 Movable 警告
 
-Change only what moves. Baked lighting applies to `Static` only; flipping a whole level to
-`Movable` "to be safe" throws that away.
+只改会动的部分。烘焙光照只适用于 `Static`；为了「保险」把整个关卡都翻成
+`Movable`，会把它丢掉。
 
-## Rotation: do not compute pitch signs in your head
+## 旋转：不要心算 pitch 的正负号
 
-UE rotation is `{ pitch, yaw, roll }` in degrees. Local **+X is the "front"**; lights,
-cameras and scene captures all shoot along +X. The conventions that get people:
+UE 的旋转是 `{ pitch, yaw, roll }`，单位是度。局部 **+X 是「正面」**；灯光、
+相机和 scene capture 都沿 +X 方向照射。容易坑人的约定：
 
-- **pitch: positive is nose-up.** A directional light that should shine *down* needs a
-  **negative** pitch: dusk `-5…-15`, noon `-60…-90`. `pitch: +30` lights the scene from
-  underground and the whole frame goes grey.
-- **yaw:** 0 faces +X, 90 faces +Y, 180 faces -X, -90 faces -Y.
-- **roll:** positive tilts right. It means nothing on a directional light — leave it 0.
-  A plane or fog card uses `roll: ±90` to stand upright.
-- **That `(pitch, yaw, roll)` order is for JSON parameters only.** In UE Python,
-  `unreal.Rotator`'s *positional* arguments are `(roll, pitch, yaw)` — it follows
-  `MakeRotator`. `unreal.Rotator(0, 90, 0)` gives you pitch=90, not yaw=90: a 5 m wall
-  lies flat, the viewport camera points at the sky, and nothing errors. Always write
-  `unreal.Rotator(roll=0, pitch=0, yaw=90)`; `ue_run_python_script` refuses the
-  positional form outright. Read placements back with `ue_get_actor`, which translates
-  the rotation into words ("front faces +Y") instead of three bare numbers.
+- **pitch：正值是抬头。** 要朝*下*照的方向光需要
+  **负的** pitch：黄昏 `-5…-15`，正午 `-60…-90`。`pitch: +30` 会从
+  地下照亮场景，整个画面发灰。
+- **yaw：** 0 朝向 +X，90 朝向 +Y，180 朝向 -X，-90 朝向 -Y。
+- **roll：** 正值向右倾斜。对方向光没有意义，保持 0。
+  平面或雾卡要站直，用 `roll: ±90`。
+- **`(pitch, yaw, roll)` 这个顺序只适用于 JSON 参数。** 在 UE Python 里，
+  `unreal.Rotator` 的*位置*参数是 `(roll, pitch, yaw)`，和
+  `MakeRotator` 一致。`unreal.Rotator(0, 90, 0)` 得到的是 pitch=90，不是 yaw=90：5 米的墙
+  会平躺，视口相机朝向天空，而且不会报任何错误。始终写
+  `unreal.Rotator(roll=0, pitch=0, yaw=90)`；`ue_run_python_script` 会直接拒绝
+  位置参数的写法。放置之后用 `ue_get_actor` 读回来，它会把旋转翻译成文字
+  （「正面朝 +Y」），而不是三个光秃秃的数字。
 
-This has actually happened: a sun set to `(pitch 30, yaw 180, roll -135)`, several rounds of
-"the scene looks washed out" spent adjusting fog and exposure, and the user pointing out the
-light was aimed upwards. Nothing rejected it; every call returned `success`.
+这种事真的发生过：太阳设成了 `(pitch 30, yaw 180, roll -135)`，花了好几轮
+去调雾和曝光来解决「场景发灰」，最后是用户指出
+灯光朝上照。没有任何东西拒绝它；每次调用都返回 `success`。
 
-So don't derive the rotator yourself — say what you mean and let the tool convert:
+所以不要自己推算 rotator：说出你的意图，让工具去换算：
 
 ```
-{ set: { sun: { elevation: 8, azimuth: 300 } } }   directional light: how high the sun is
-                                                   (0 horizon … 90 overhead) and which way it
-                                                   sits (0 = +X, 90 = +Y). Mutually exclusive
-                                                   with set.rotation.
-{ set: { face_direction: { x: -1, y: 0, z: 0 } } } point +X along a world vector, roll = 0.
-                                                   "Face the camera" = camera - self.
+{ set: { sun: { elevation: 8, azimuth: 300 } } }   方向光：太阳有多高
+                                                   （0 地平线 … 90 头顶）以及它在哪个方向
+                                                   （0 = +X，90 = +Y）。与 set.rotation
+                                                   互斥。
+{ set: { face_direction: { x: -1, y: 0, z: 0 } } } 让 +X 指向一个世界空间向量，roll = 0。
+                                                   「面向相机」 = camera - self。
 ```
 
-Then **read the orientation line**. `ue_set_transform`, `ue_spawn_actor` and `ue_get_actor`
-translate the rotation the engine reports back into words: *"方向光：太阳高度角 8°（黄昏），光往
-+X 偏 -Y 30° 照下来"*, or *"正面(+X)朝 -X 方向，水平；顶面(+Z)朝 -Y（竖立着）"* for a fog card.
-A directional light aimed upwards is flagged with ⚠️ in that line. It is computed from what
-the engine has, not from what you sent, so it is the one check that cannot agree with your
-own mistake. `ue_focus_viewport` and `ue_screenshot` say the same thing about the camera —
-"仰视 34°" next to a frame full of sky means the camera drifted, not that the scene is gone.
+然后**读朝向那一行**。`ue_set_transform`、`ue_spawn_actor` 和 `ue_get_actor`
+会把引擎回报的旋转翻译成文字：*「方向光：太阳高度角 8°（黄昏），光往
++X 偏 -Y 30° 照下来」*，或者雾卡的*「正面(+X)朝 -X 方向，水平；顶面(+Z)朝 -Y（竖立着）」*。
+朝上的方向光会在那一行里用 ⚠️ 标出来。这一行是根据
+引擎当前的状态算出来的，不是根据你发送的内容，所以它是唯一不会
+和你自己的错误一致的检查。`ue_focus_viewport` 和 `ue_screenshot` 对相机也会说同样的话：
+「仰视 34°」配上一整屏天空，表示相机漂移了，而不是场景消失了。
 
-## Which way does a character's face point?
+## 角色的脸朝哪边？
 
-An actor's rotation tells you where the actor's **+X** points. It does not tell you where the
-**mesh's face** points — a skeletal mesh can be authored facing +X, +Y or anything else, and
-that offset is why a character walks sideways ("crab walk") while every number you read looks
-correct. Screenshots are a bad check here: the viewport shows a T-pose, the game shows an
-animated pose, and at any distance the face is a few grey pixels.
+Actor 的旋转告诉你 Actor 的 **+X** 指向哪里。它不会告诉你
+**mesh 的脸**朝哪里：骨骼网格可能按朝向 +X、+Y 或其他任何方向制作，
+这个偏移就是角色横着走（「螃蟹步」）而你读到的每个数字看起来都正确的原因。截图在这里
+是很差的检查手段：视口显示的是 T-pose，游戏里显示的是动画姿势，而且在任何
+距离上，脸都只有几个灰色像素。
 
-Ask instead. `mesh_describe` on a skeletal mesh reports a facing line derived from the
-reference skeleton's left/right bone pair:
+应该去问。对骨骼网格调用 `mesh_describe`，会报告一行根据参考骨架的
+左右骨骼对推算出的朝向：
 
 > 朝向：正面偏离网格 +X 轴 -90.0°（依据 foot_l / foot_r 两根骨骼）
 
-Then `actor yaw = the direction you want it to travel − that offset`. Walking along +X with a
-`-90` offset means `yaw = 90`. When the rig uses unrecognised bone names the line says so
-outright — only then fall back to a front-on playtest frame.
+然后 `actor yaw = 你想让它行进的方向 − 那个偏移`。沿 +X 行走、
+偏移为 `-90`，就是 `yaw = 90`。当骨架使用了无法识别的骨骼名时，那一行会直接
+说明，只有这时才退回到正面视角的试玩画面。
 
-Put that compensation on the **actor's rotation**, and keep it as an editable variable rather
-than a literal, so "it's backwards" is a one-value fix instead of a rebuild.
+把这个补偿放在 **Actor 的旋转**上，并把它保存为可编辑的变量，而不是
+字面量，这样「方向反了」就是改一个值，而不是重做。
 
-Do **not** try to fix facing with `SetRelativeRotation` on the **root** component.
-`AActor::SetActorRotation` is implemented as `RootComponent->MoveComponent(...)` — the actor's
-rotation *is* the root component's world rotation, one storage slot. Anything that also drives
-the actor's rotation (your walk logic, a movement component, `SetActorRotation` on a timer)
-overwrites your compensation, and the graph still reads as correctly wired and compiles clean.
-A non-root mesh component is a different slot and does work, but there is no read-back for
-component transforms at runtime, so you would be flying blind — use the actor rotation.
+**不要**试图用 **root** 组件上的 `SetRelativeRotation` 来修正朝向。
+`AActor::SetActorRotation` 的实现就是 `RootComponent->MoveComponent(...)`：Actor 的
+旋转*就是* root 组件的世界旋转，只有一个存储位置。任何同样会驱动
+Actor 旋转的东西（你的行走逻辑、移动组件、定时器里的 `SetActorRotation`）
+都会覆盖你的补偿，而图看起来依然连得正确、编译也干净。
+非 root 的 mesh 组件是另一个存储位置，确实可行，但运行时没有读回
+组件 transform 的办法，你就等于盲飞：所以用 Actor 的旋转。
 
-## Deleting
+## 删除
 
-`ue_destroy_actor` is irreversible and will prompt the user for approval. It takes the same
-selector as `ue_get_actor`, so one call deletes everything the selector matched. Name what will be deleted, by label and count, before calling — "delete 3 actors:
-UACube, UASphere, UALight" is reviewable; "delete matching actors" is not.
+`ue_destroy_actor` 不可逆，会请求用户批准。它使用和 `ue_get_actor` 相同的
+选择器，所以一次调用会删掉选择器匹配的所有东西。调用前要按 label 和数量说明将删除什么：「删除 3 个 Actor：
+UACube、UASphere、UALight」可以审核；「删除匹配的 Actor」不行。
 
-**Referenced actors are held back.** Before deleting, the tool checks the Level Blueprint and
-every other actor's properties (the switch that opens this door, the camera that follows it).
-Referenced targets are not deleted: they come back under "skipped" with who points at them, and
-unreferenced targets in the same call are deleted as usual. Tell the user what would break; only
-after they agree, call again with `force: true` — the receipt then names the references that are
-now None.
+**被引用的 Actor 会被拦下。** 删除之前，工具会检查 Level Blueprint 和
+其他每个 Actor 的属性（开这扇门的开关、跟随它的相机）。
+被引用的目标不会被删除：它们会出现在「skipped」下，并列出是谁指向它们，
+同一次调用里没被引用的目标照常删除。告诉用户哪些东西会坏；只有
+他们同意之后，才带 `force: true` 再调用一次，回执里会列出
+现在变成 None 的引用。
 
-Not checked: Level Sequence bindings (`sequence_describe` lists them — look before deleting
-something a sequence animates) and references from assets outside the level. In PIE nothing is
-checked (`references_checked: false`).
+不检查的：Level Sequence 的绑定（`sequence_describe` 会列出：删除
+sequence 里有动画的东西之前先看一眼），以及关卡之外的资产对它的引用。在 PIE 中
+什么都不检查（`references_checked: false`）。
 
-After deleting, confirm with `ue_get_actor` on the same selector — an empty result is now a
-normal success, so it is a clean way to prove the scene is in the state you claimed. If anything
-might have referenced it, run `ue_playtest`: an "Accessed None" in `errors` names the Blueprint
-that lost its target.
+删除之后，用同样的选择器跑 `ue_get_actor` 来确认：空结果现在
+属于正常成功，所以这是证明场景处于你所说状态的干净办法。如果有任何东西
+可能引用过它，跑一次 `ue_playtest`：`errors` 里的 "Accessed None" 会指出
+丢了目标的那个 Blueprint。
