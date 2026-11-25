@@ -34,6 +34,8 @@ import type {
 import type { CapabilityKind, IdleAction, IdleView } from '../shared/capabilityIdle'
 import type { AgentTurnUsage } from '../shared/agentUsage'
 import type { EditorHealthResult } from '../shared/editorHealth'
+import type { ChatSearchSessionResult } from '../shared/chatSearch'
+import type { PmResponse } from '../shared/pmContract'
 import type {
   DismissalErrorCode,
   ExternalTeamSummary,
@@ -2875,6 +2877,9 @@ declare global {
       writeSessions: (
         writes: Array<{ sid: string; json: string | null; typing?: string[] }>
       ) => Promise<void>
+      search: (
+        query: string
+      ) => Promise<{ success: boolean; data: ChatSearchSessionResult[]; error?: string }>
     }
     /**
      * 渲染层凭据的加密落盘；available 为 false 时 write 会被拒绝
@@ -3521,6 +3526,11 @@ declare global {
       }) => Promise<{ success: boolean; team: TeamStateView | null }>
       /** 「外部团队」页：Claude Code 当大脑的那些团队（`ext-*`），最近的在前 */
       externalTeams: () => Promise<{ success: boolean; teams: ExternalTeamSummary[] }>
+      /** 项目经理模式：甲方确认确认单、回答待决定事项、确认或签收阶段成果。旧卡片会被拒 */
+      pmRespond: (args: {
+        sessionId: string
+        response: PmResponse
+      }) => Promise<{ success: boolean; error?: string }>
       /** 任务板上卡住的一项改回待办，下一轮制作人会看到 */
       teamTaskReopen: (args: {
         sessionId: string

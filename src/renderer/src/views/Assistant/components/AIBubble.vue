@@ -170,7 +170,7 @@
               <span class="response-metadata-chip-source">
                 {{ getSkillSourceLabel(skill.source) }}
               </span>
-              <span class="response-metadata-chip-name">{{ skill.name }}</span>
+              <span class="response-metadata-chip-name">{{ getSkillName(skill) }}</span>
             </span>
             <span v-if="skill.directory" class="response-metadata-chip-path">
               {{ skill.directory }}
@@ -718,6 +718,7 @@ import { useRunFold } from '../composables/useRunFold'
 import { message } from '@renderer/utils/messageManager'
 import { finalReplyText } from '../composables/finalReplyText'
 import { isTypingPlaceholder } from '@renderer/utils/typingPlaceholder'
+import { skillDisplayName } from '@renderer/utils/skillDescription'
 import { hasTurnUsage } from '@core/shared/agentUsage'
 import {
   formatExactTokenCount,
@@ -726,7 +727,7 @@ import {
 } from '../composables/tokenUsageFormat'
 import { formatDuration } from '@renderer/views/System/Preferences/panels/Usage/usageStats'
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 
 /**
  * 工具调用结果接口
@@ -1030,6 +1031,11 @@ function resumeReason(button: MessageActionButton): string {
   return typeof reason === 'string' && reason.trim()
     ? reason
     : t('assistant.agentMode.resumeReasonUnknown')
+}
+
+function getSkillName(skill: { name: string; source?: 'project' | 'user' | 'builtin' }): string {
+  if (skill.source !== 'builtin') return skill.name
+  return skillDisplayName({ name: skill.name, description: '', source: 'builtin' }, te, t)
 }
 
 function getSkillSourceLabel(source?: 'project' | 'user' | 'builtin'): string {

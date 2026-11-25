@@ -27,7 +27,7 @@ import AppSegmented from '@renderer/components/AppSegmented.vue'
  * （发现路径用户优先），所以随包更新不会把用户的修改冲掉，删掉副本就退回内置版。
  */
 import { computed, onMounted, ref } from 'vue'
-import { skillDescription } from '@renderer/utils/skillDescription'
+import { skillDescription, skillDisplayName } from '@renderer/utils/skillDescription'
 import { useI18n } from 'vue-i18n'
 import { PhMagnifyingGlass } from '@phosphor-icons/vue'
 
@@ -53,6 +53,8 @@ import {
 const { t, te } = useI18n()
 const describeSkill = (skill: Parameters<typeof skillDescription>[0]): string =>
   skillDescription(skill, te, t)
+const nameOf = (skill: Parameters<typeof skillDisplayName>[0]): string =>
+  skillDisplayName(skill, te, t)
 const aiConfigStore = useAIConfigStore()
 
 // ── 自动沉淀 ────────────────────────────────────────────────────────────
@@ -119,7 +121,11 @@ const sourceFilter = ref<SkillSourceFilter>('all')
 const countBySource = computed(() => countSkillsBySource(skills.value))
 
 const visibleSkills = computed(() =>
-  filterSkills(skills.value, { query: query.value, source: sourceFilter.value })
+  filterSkills(skills.value, {
+    query: query.value,
+    source: sourceFilter.value,
+    localized: (skill) => [nameOf(skill), describeSkill(skill)]
+  })
 )
 
 /** 筛选档的条数。写在标签上，用户不用逐个点开才知道哪档有东西 */
@@ -201,6 +207,10 @@ const detailShareable = computed(
     !skills.value.find((skill) => skill.name === detailName.value)?.shared
 )
 const shareOpen = ref(false)
+const detailTitle = computed(() => {
+  const skill = skills.value.find((entry) => entry.name === detailName.value)
+  return skill ? nameOf(skill) : detailName.value
+})
 
 async function openDetail(skill: SkillEntry): Promise<void> {
   detailOpen.value = true
@@ -267,7 +277,7 @@ async function saveDetail(): Promise<void> {
 function deleteDetail(): void {
   const name = detailName.value
   confirmDialog({
-    title: t('profile.skills.deleteTitle', { name }),
+    title: t('profile.skills.deleteTitle', { name: detailTitle.value }),
     content: t('profile.skills.deleteContent'),
     okText: t('common.delete'),
     cancelText: t('common.cancel'),
@@ -373,7 +383,7 @@ onMounted(refresh)
                键盘和读屏才认得出这是能点的 -->
           <button class="entity-open" @click="openDetail(skill)">
             <div class="entity-name">
-              {{ skill.name }}
+              {{ nameOf(skill) }}
               <span class="badge">{{ sourceBadge(skill) }}</span>
               <span v-if="!skill.enabled" class="badge badge-off">
                 {{ $t('profile.skills.offBadge') }}
@@ -387,7 +397,7 @@ onMounted(refresh)
           <AppSwitch
             :checked="skill.enabled"
             :disabled="togglingName === skill.name"
-            :aria-label="$t('profile.skills.toggleLabel', { name: skill.name })"
+            :aria-label="$t('profile.skills.toggleLabel', { name: nameOf(skill) })"
             @update:checked="(value: boolean) => toggleSkill(skill, value)"
           />
         </li>
@@ -396,7 +406,7 @@ onMounted(refresh)
 
     <!-- 详情：看正文、改正文、删这一条 -->
     <!-- 不能加 hide-footer：那会把 <footer> 整个删掉，连同下面这个 footer 插槽 -->
-    <AppModal v-model:open="detailOpen" :title="detailName" :width="760" destroy-on-close>
+    <AppModal v-model:open="detailOpen" :title="detailTitle" :width="760" destroy-on-close>
       <p v-if="detailLoading" class="section-note">{{ $t('profile.skills.detailLoading') }}</p>
       <p v-else-if="detailError" class="section-note entity-error">{{ detailError }}</p>
       <template v-else>
