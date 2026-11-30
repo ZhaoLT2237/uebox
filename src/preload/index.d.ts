@@ -2222,6 +2222,20 @@ declare global {
       listModels: (
         draft: import('../shared/aiProvider').ProviderDraft
       ) => Promise<import('../shared/aiProvider').ListModelsResult>
+      relayConnect: (input: {
+        baseUrl: string
+        apiKey: string
+        modelId?: string
+      }) => Promise<import('../shared/aiProvider').RelayConnectResponse>
+      checkup: (
+        providerId: string,
+        modelId: string,
+        force?: boolean
+      ) => Promise<
+        | { ok: true; data: import('../shared/agentTeam').ModelCheckup }
+        | { ok: false; error: import('../shared/aiProvider').ProbeFailure }
+      >
+      checkups: () => Promise<import('../shared/aiProvider').ModelCheckupView[]>
       revealConfig: () => Promise<void>
       oauthLogin: (
         oauthProvider: string,
@@ -2946,6 +2960,8 @@ declare global {
         assetReadonlyLock: boolean
         /** Agent 浏览器能否访问本机和局域网地址，默认关 */
         agentBrowserAllowLocalNetwork: boolean
+        /** 设置「模型」页用精简还是高级界面，默认精简 */
+        modelConfigMode: 'simple' | 'advanced'
       }>
       /** 更新应用设置 */
       set: (settings: {
@@ -2968,6 +2984,7 @@ declare global {
         assetCrossVaultSearch?: boolean
         assetReadonlyLock?: boolean
         agentBrowserAllowLocalNetwork?: boolean
+        modelConfigMode?: 'simple' | 'advanced'
       }) => Promise<{ success: boolean }>
       /** 设置开机自启 */
       setAutoLaunch: (enabled: boolean) => Promise<{ success: boolean }>

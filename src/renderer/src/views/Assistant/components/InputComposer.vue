@@ -592,18 +592,28 @@
                       :key="option.key"
                       type="button"
                       class="mode-option agent-model-option"
-                      :class="{ active: option.key === selectedAgentModelKey }"
+                      :class="{
+                        active: option.key === selectedAgentModelKey,
+                        unusable: agentOptionVerdict(option)
+                      }"
                       role="menuitemradio"
                       :aria-checked="option.key === selectedAgentModelKey"
                       :title="option.description"
                       @click="selectAgentModel(option)"
                     >
                       <span class="agent-model-option-name">{{ option.modelName }}</span>
+                      <span v-if="agentOptionVerdict(option)" class="agent-model-option-verdict">
+                        {{
+                          agentOptionVerdict(option) === 'fail'
+                            ? t('aiProvider.simple.optionFail')
+                            : t('aiProvider.simple.optionNoTools')
+                        }}
+                      </span>
                       <span v-if="option.badge" class="agent-model-option-badge">
                         {{ option.badge }}
                       </span>
                       <span
-                        v-if="option.modelName !== option.modelId"
+                        v-if="option.modelName !== option.modelId && !agentOptionVerdict(option)"
                         class="mode-option-desc agent-model-option-id"
                       >
                         {{ option.modelId }}
@@ -814,6 +824,12 @@ import { useRouter } from 'vue-router'
 import { agentV3API, type AgentV3SkillSummary } from '@/api/agentV3'
 import assetNoteAPI from '@renderer/api/assetNote'
 import { aiProviderAPI } from '@/api/aiProvider'
+import { modelSwitchBlocker } from '@/views/System/Preferences/panels/AIProviders/modelSwitchCheck'
+import { useModelConfigMode } from '@/views/System/Preferences/panels/AIProviders/useModelConfigMode'
+import {
+  checkupState,
+  findCheckup
+} from '@/views/System/Preferences/panels/AIProviders/simpleModelConfig'
 import {
   buildThinkingOptions,
   resolveEffectiveLevel,
@@ -906,7 +922,7 @@ import {
 import VoiceRing from './VoiceRing.vue'
 import type { RealtimeVoiceState } from '../composables/useRealtimeVoice'
 import { startVoiceIn } from '../composables/voiceAssistant'
-import type { SettingsView } from '@core/shared/aiProvider'
+import type { ModelCheckupView, SettingsView } from '@core/shared/aiProvider'
 
 type PendingImage = ChatImageDraft
 
@@ -1245,7 +1261,11 @@ const fullAccessScopes = computed(() => [
 const agentModelSettings = ref<SettingsView | null>(null)
 const agentModelLoading = ref(false)
 const agentModelSaving = ref(false)
+/** 设置「模型」页选的配置方式：精简配置下换模型先体检 */
+const modelConfig = useModelConfigMode()
 const agentModelLoadError = ref(false)
+/** 精简配置下测过的结论：用不了的选项置灰并写明原因（仍可点，点了会重测） */
+const agentModelCheckups = ref<ModelCheckupView[]>([])
 const showAgentModelDropdown = ref(false)
 
 /** 模型跟着对话走：这条对话绑过模型就显示它，没绑过（还没发过消息）显示全局默认 */
@@ -1269,6 +1289,12 @@ const agentModelTriggerTitle = computed(() => {
   const label = agentModelCatalog.value?.selected?.fullLabel ?? currentAgentModelLabel.value
   return t('assistantInputComposer.model.current', { model: label })
 })
+function agentOptionVerdict(option: AgentModelOption): 'fail' | 'notools' | null {
+  const verdict = checkupState(
+    findCheckup(agentModelCheckups.value, option.providerId, option.modelId)
+  )
+  return verdict === 'ok' ? null : verdict
+}
 const modelSwitchDisabled = computed(
   () => !!props.disabled || !!props.isGenerating || agentModelSaving.value
 )
@@ -1278,7 +1304,17 @@ async function loadAgentModels(): Promise<void> {
   agentModelLoading.value = true
   agentModelLoadError.value = false
   try {
-    agentModelSettings.value = await aiProviderAPI.getSettings()
+    const [settings, checkups] = await Promise.all([
+      aiProviderAPI.getSettings(),
+      // 体检记录只用来置灰，读不到（含同步抛错）也不能拖垮模型列表
+      modelConfig.mode.value === 'simple'
+        ? Promise.resolve()
+            .then(() => aiProviderAPI.checkups())
+            .catch(() => [])
+        : Promise.resolve([])
+    ])
+    agentModelSettings.value = settings
+    agentModelCheckups.value = checkups
   } catch (error) {
     agentModelLoadError.value = true
     console.warn('[输入框] 读取 Agent 模型列表失败:', error)
@@ -1341,6 +1377,17 @@ async function selectAgentModel(option: AgentModelOption): Promise<void> {
   showAgentModelDropdown.value = false
   agentModelSaving.value = true
   try {
+    // 精简配置下先体检选中的模型：能调工具才换，换不了留在原来的模型上并说明原因
+    if (modelConfig.mode.value === 'simple') {
+      const blocker = await modelSwitchBlocker(option.providerId, option.modelId, option.modelName)
+      agentModelCheckups.value = await Promise.resolve()
+        .then(() => aiProviderAPI.checkups())
+        .catch(() => agentModelCheckups.value)
+      if (blocker) {
+        message.error(blocker)
+        return
+      }
+    }
     // 先改这条对话，再改全局默认：别的对话各自绑着自己的模型不受影响，
     // 以后新开的对话从这个模型起步
     if (props.chatSid) {
@@ -4143,8 +4190,9 @@ onMounted(() => {
   font-weight: 500;
 }
 
-/* 有标签时标签紧跟名字，空白让给标签后面 */
-.agent-model-option-name:has(+ .agent-model-option-badge) {
+/* 有标签或「用不了」的原因时紧跟名字，空白让给它后面 */
+.agent-model-option-name:has(+ .agent-model-option-badge),
+.agent-model-option-name:has(+ .agent-model-option-verdict) {
   flex: 0 1 auto;
 }
 
@@ -4161,6 +4209,18 @@ onMounted(() => {
   background: var(--color-bg-surface-hover);
   border: 1px solid var(--color-border-strong);
   border-radius: 4px;
+}
+
+.agent-model-option.unusable .agent-model-option-name {
+  color: var(--color-text-muted);
+}
+
+.agent-model-option-verdict {
+  flex: none;
+  margin-right: auto;
+  margin-left: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 .agent-model-option-id {

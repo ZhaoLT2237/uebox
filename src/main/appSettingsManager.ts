@@ -178,6 +178,11 @@ interface AppSettings {
    * 想让 agent 看一眼时再打开。
    */
   agentBrowserAllowLocalNetwork: boolean
+  /**
+   * 设置「模型」页用哪一套界面。`simple`：只填地址和密钥，其余自动；`advanced`：原来那套逐项可改的。
+   * 默认精简：绝大多数用户只用盒子订阅或中转站，用不着逐项配置
+   */
+  modelConfigMode: 'simple' | 'advanced'
 }
 
 /**
@@ -224,7 +229,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoRecoverEditorCrash: true,
   assetCrossVaultSearch: false,
   assetReadonlyLock: false,
-  agentBrowserAllowLocalNetwork: false
+  agentBrowserAllowLocalNetwork: false,
+  modelConfigMode: 'simple'
 }
 
 /** 只保留字符串项；不是数组就当空名单 */
@@ -311,7 +317,8 @@ class AppSettingsManager {
           assetCrossVaultSearch: mergedSettings.assetCrossVaultSearch === true,
           // 这两个都是放宽或改动用户文件的开关，只有明确写着 true 才算开
           assetReadonlyLock: mergedSettings.assetReadonlyLock === true,
-          agentBrowserAllowLocalNetwork: mergedSettings.agentBrowserAllowLocalNetwork === true
+          agentBrowserAllowLocalNetwork: mergedSettings.agentBrowserAllowLocalNetwork === true,
+          modelConfigMode: mergedSettings.modelConfigMode === 'advanced' ? 'advanced' : 'simple'
         }
       }
     } catch (error) {
@@ -377,6 +384,10 @@ class AppSettingsManager {
   /** Agent 浏览器能不能访问本机和局域网地址。只认 true（见字段注释） */
   getAgentBrowserAllowLocalNetwork(): boolean {
     return this.settings.agentBrowserAllowLocalNetwork === true
+  }
+
+  setModelConfigMode(mode: 'simple' | 'advanced'): void {
+    this.saveSettings({ modelConfigMode: mode })
   }
 
   /** 同上：先落盘再更新内存 */
