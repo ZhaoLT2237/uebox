@@ -2934,6 +2934,12 @@ export default {
         checkupFailed: '{model} 检测未通过，未更换：{reason}',
         checkupNoTools: '两次要求调用工具均未调用，该模型无法担任队员'
       },
+      thinking: {
+        label: '思考：{level}',
+        follow: '跟随团队',
+        change: '点击更改思考程度，从该队员的下一项任务开始生效',
+        changeFailed: '更改思考程度失败，请稍后重试'
+      },
       dismiss: {
         action: '辞退',
         title: '辞退 {name}',

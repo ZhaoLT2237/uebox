@@ -2998,6 +2998,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         checkupNoTools:
           'The model did not call a tool after two requests and cannot be used as a teammate'
       },
+      thinking: {
+        label: 'Thinking: {level}',
+        follow: 'same as team',
+        change: "Click to change the thinking level. Applies from this teammate's next task",
+        changeFailed: "Couldn't change the thinking level. Try again later"
+      },
       dismiss: {
         action: 'Dismiss',
         title: 'Dismiss {name}',

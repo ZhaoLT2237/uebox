@@ -299,6 +299,7 @@
           @end="teamBoard.end"
           @open-models="teamBoard.loadModels"
           @set-model="teamBoard.setMemberModel"
+          @set-thinking="teamBoard.setMemberThinking"
           @dismiss="teamBoard.dismissMember"
           @open-report="teamTab.openReport"
         />
