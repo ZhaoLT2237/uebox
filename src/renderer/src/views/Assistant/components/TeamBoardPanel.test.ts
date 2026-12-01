@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 
 import TeamBoardPanel from './TeamBoardPanel.vue'
-import { setOfficeStyle } from './teamOffice/officeStyle'
 import type { TeamModelCandidate, TeamStateView, TeamUsage } from '@core/shared/agentTeam'
 
 const now = Date.now()
@@ -93,8 +92,6 @@ function docked(props: Record<string, unknown> = {}): VueWrapper {
 
 const labelOf = (wrapper: VueWrapper, selector: string): string[] =>
   wrapper.findAll(`${selector} [aria-label]`).map((el) => el.attributes('aria-label')!)
-
-afterEach(() => setOfficeStyle('v2'))
 
 describe('TeamBoardPanel 摘要行', () => {
   it('输入框上方一行：几个人、到哪一步、交回几份；点它要求在右侧面板打开', async () => {
@@ -293,33 +290,6 @@ describe('像素画风：委托板', () => {
   })
 })
 
-describe('简约画风：泳道', () => {
-  it('一人一条：此刻在干嘛、时间轴上一件活一段；点一条就地展开交回的成果', async () => {
-    setOfficeStyle('v1')
-    const wrapper = docked({ running: true })
-    expect(wrapper.find('.quest').exists()).toBe(false)
-    const lanes = wrapper.findAll('.lane')
-    expect(lanes).toHaveLength(2)
-    expect(lanes[1]!.findAll('.track-mark')).toHaveLength(1)
-    expect(lanes[0]!.findAll('.track-bar.is-writing')).toHaveLength(1)
-    expect(wrapper.findAll('.track-crash').length).toBeGreaterThan(0)
-
-    await lanes[1]!.find('.lane-row').trigger('click')
-    const body = wrapper.find('.lane-body')
-    expect(body.find('.report-title').text()).toBe('配置统计报告')
-    expect(body.find('.md-stub').exists()).toBe(false)
-    await body.find('.report-head').trigger('click')
-    expect(wrapper.find('.lane-body .md-stub').text().startsWith('- 引擎 5.7')).toBe(true)
-  })
-
-  it('点时间轴上的菱形：展开这个人和那份成果', async () => {
-    setOfficeStyle('v1')
-    const wrapper = docked({ running: true })
-    await wrapper.find('.track-mark').trigger('click')
-    expect(wrapper.find('.lane.is-open .md-stub').exists()).toBe(true)
-  })
-})
-
 describe('队员的模型（打开角色详情后出现）', () => {
   const choice = (
     providerId: string,
@@ -442,7 +412,6 @@ describe('辞退队员', () => {
   })
 
   it('手上有活的灰掉；空着的点开写了理由才能确认，确认后报给外面', async () => {
-    setOfficeStyle('v2')
     const wrapper = mountWith()
     await openCard(wrapper, '资产统计员')
     expect(wrapper.find('.member-dismiss').attributes('disabled')).toBeDefined()
@@ -466,14 +435,12 @@ describe('辞退队员', () => {
   })
 
   it('外部团队不给辞退入口', async () => {
-    setOfficeStyle('v2')
     const wrapper = mountWith({ team: { ...team, external: true } })
     await openCard(wrapper, '配置统计员')
     expect(wrapper.find('.member-dismiss').exists()).toBe(false)
   })
 
   it('辞退档案默认收着，点开看谁辞的、理由、事实和交接', async () => {
-    setOfficeStyle('v1')
     const wrapper = mountWith({
       team: {
         ...team,

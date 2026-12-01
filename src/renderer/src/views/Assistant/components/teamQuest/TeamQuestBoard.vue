@@ -612,10 +612,10 @@ const objective = computed(() => props.team.objective)
 const memberColor = (name: string): string => {
   const c = props.model.crew.find((x) => x.id === name.trim().toLowerCase())
   return name.trim().toLowerCase() === PRODUCER
-    ? crewColor(-1, 'v2')
-    : crewColor(c?.crew ?? 0, 'v2')
+    ? crewColor(-1)
+    : crewColor(c?.crew ?? 0)
 }
-const colorOf = (c: CrewView): string => crewColor(c.crew, 'v2')
+const colorOf = (c: CrewView): string => crewColor(c.crew)
 
 // ── 委托 ────────────────────────────────────────────────────────────────
 
