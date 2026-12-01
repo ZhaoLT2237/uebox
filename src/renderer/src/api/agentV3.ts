@@ -296,6 +296,11 @@ export const agentV3API = {
     window.api.agentV3.replyQuestion({ toolCallId, action, ...(answers ? { answers } : {}) })
   },
 
+  /** 用户开始答提问卡片了：主进程撤掉自动作答倒计时 */
+  holdQuestion(toolCallId: string): void {
+    window.api.agentV3.holdQuestion({ toolCallId })
+  },
+
   /**
    * 刷新页面后问主进程：这几条内核 session 里，哪些还在跑？
    *
@@ -509,7 +514,10 @@ export const agentV3API = {
   },
 
   /** 项目经理模式的卡片按钮。同上，失败就地说，不抛 */
-  pmRespond(sessionId: string, response: PmResponse): Promise<{ success: boolean; error?: string }> {
+  pmRespond(
+    sessionId: string,
+    response: PmResponse
+  ): Promise<{ success: boolean; error?: string }> {
     return window.api.agentV3.pmRespond({ sessionId, response })
   },
 
