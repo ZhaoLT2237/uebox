@@ -27,7 +27,7 @@ async function search(
   evicted?: string[]
   addedToolNames?: string[]
   loadedGroups?: string[]
-  directories?: { namespace: string }[]
+  directories?: { namespace: string; tools: string[] }[]
   hint?: string
   nextOffset: number | null
 }> {
@@ -319,17 +319,31 @@ describe('Beta 工具搜索', () => {
       tool('blueprint_add', 'ue.blueprint', '蓝图')
     ]
     const controller = createToolSearch(catalog, () => catalog)
+    // 父目录不是组：列出它下面的组和工具名，什么都不加载
     const half = await search(controller, { namespace: 'ue' })
-    expect(half.loaded).toEqual([])
-    expect(half.addedToolNames).toEqual([])
+    expect(half.directories).toEqual([
+      expect.objectContaining({ namespace: 'ue.blueprint', tools: ['blueprint_add'] }),
+      expect.objectContaining({ namespace: 'ue.content.import', tools: ['ue_content_import'] }),
+      expect.objectContaining({ namespace: 'ue.material', tools: ['material_set'] })
+    ])
     expect(controller.getTools().map((entry) => entry.name)).toEqual(['search_tools'])
+    // 既不是组也不是父目录的，照旧未命中
+    const none = await search(controller, { namespace: 'u' })
+    expect(none.loaded).toEqual([])
+    expect(none.addedToolNames).toEqual([])
   })
 
-  it('浏览目录不跟着 query 的每页 3 组收窄', async () => {
+  it('空参数一次列出全部目录和里面的工具名，不加载', async () => {
     const catalog = Array.from({ length: 6 }, (_, i) => tool(`t_${i}`, `mcp.s${i}`))
     const controller = createToolSearch(catalog, () => catalog)
-    // query 一页 3 个组，目录一页 5 个条目 —— 逃生口不该跟着变窄
-    expect((await search(controller, {})).directories).toHaveLength(5)
+    // 真实会话里模型空参数连翻 5 页；目录一次给全，query 仍然一页 3 个组
+    const listing = await search(controller, {})
+    expect(listing.directories).toHaveLength(6)
+    expect(listing.directories?.[0]).toEqual(
+      expect.objectContaining({ namespace: 'mcp.s0', tools: ['t_0'] })
+    )
+    expect(listing.nextOffset).toBeNull()
+    expect(controller.getTools().map((entry) => entry.name)).toEqual(['search_tools'])
     expect((await search(controller, { query: '材质颜色' })).loadedGroups).toHaveLength(3)
   })
 
@@ -379,5 +393,16 @@ describe('Beta 工具搜索', () => {
         'voice_report'
       ])
     })
+  })
+
+  it('query 里写了工具名：加载模式下它所在的组一定加载', async () => {
+    const levels = tool('ue_get_levels', 'ue.level', '列出子关卡')
+    const noise = Array.from({ length: 6 }, (_, i) =>
+      tool(`render_shot_${i}`, `mcp.s${i}`, '引擎场景 截图 screenshot')
+    )
+    const catalog = [levels, ...noise]
+    const controller = createToolSearch(catalog, () => catalog)
+    await search(controller, { query: 'ue_get_levels 引擎场景 截图' })
+    expect(controller.getTools()).toContain(levels)
   })
 })

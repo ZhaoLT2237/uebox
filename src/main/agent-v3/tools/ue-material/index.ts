@@ -698,7 +698,7 @@ const setMaterialParam = defineUeTool({
   method: 'material.set_param',
   risk: 'mutating',
   description:
-    '批量设置 MaterialInstanceConstant 的参数值。value 支持数值、布尔、贴图路径、颜色对象或向量对象。',
+    '批量设置材质实例（MaterialInstanceConstant）的参数值。value 支持数值、布尔、贴图路径、颜色对象或向量对象。',
   input: z.object({
     path: z.string().describe('MaterialInstanceConstant 资产路径'),
     params: MaterialParamListSchema.describe(
