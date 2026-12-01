@@ -453,11 +453,9 @@ function setupSingleInstanceLock(): boolean {
 // 两个 flag 必须写在**同一个**开关里：同名开关追加两次，后一次会覆盖前一次，
 // 以前分两行写，--max-old-space-size 实际上从来没生效过。
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192 --expose-gc')
-// 同时设置 NODE_OPTIONS 环境变量作为后备（影响子进程和某些 Electron 版本的主进程）
-if (!process.env.NODE_OPTIONS?.includes('max-old-space-size')) {
-  process.env.NODE_OPTIONS =
-    `${process.env.NODE_OPTIONS || ''} --max-old-space-size=8192 --expose-gc`.trim()
-}
+// 不要往 process.env.NODE_OPTIONS 里写东西：主进程此时早已启动，写了只会被盒子拉起的
+// 子进程继承。UE 编辑器里内嵌 libnode 的插件（Puerts Node 分支）读到 --expose-gc 会初始化
+// 失败并崩溃（issue #87）。
 
 // 仅在显式配置合法端口时启用远程调试，正式包默认关闭。
 if (remoteDebuggingPort && /^\d{2,5}$/.test(remoteDebuggingPort)) {
