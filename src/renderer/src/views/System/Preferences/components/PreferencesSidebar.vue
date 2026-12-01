@@ -10,6 +10,7 @@ import {
   PhChatCircle,
   PhCloudArrowUp,
   PhDatabase,
+  PhDeviceMobile,
   PhTerminalWindow,
   PhFileText,
   PhFlask,
@@ -161,6 +162,11 @@ const menuGroups: MenuGroup[] = [
         key: 'cli',
         labelKey: 'profile.menu.cli',
         icon: PhTerminalWindow
+      },
+      {
+        key: 'remote',
+        labelKey: 'profile.menu.remote',
+        icon: PhDeviceMobile
       },
       {
         key: 'usage',
