@@ -62,12 +62,19 @@ async function respond(response: Parameters<typeof applyPmResponse>[1]): Promise
 }
 
 /** 假的 team_hire / team_send：记下收到的参数 */
-function fakeTeamTools(): { tools: UnrealAgentTool<never>[]; calls: Array<{ name: string; args: unknown }> } {
+function fakeTeamTools(): {
+  tools: UnrealAgentTool<never>[]
+  calls: Array<{ name: string; args: unknown }>
+} {
   const calls: Array<{ name: string; args: unknown }> = []
   const make = (name: string): UnrealAgentTool<never> =>
     ({
       name,
-      parameters: { type: 'object', properties: { to: {}, message: {} }, required: ['to', 'message'] },
+      parameters: {
+        type: 'object',
+        properties: { to: {}, message: {} },
+        required: ['to', 'message']
+      },
       unrealBox: { namespace: 'core', risk: 'safe' },
       execute: vi.fn(async (_id: string, args: unknown) => {
         calls.push({ name, args })
@@ -139,7 +146,12 @@ describe('确认单', () => {
 
   it('改版即使没有要选的事也等用户确认，生效的仍是旧版', async () => {
     await sendBrief({ ...BRIEF_ARGS, decisions: [] })
-    await sendBrief({ ...BRIEF_ARGS, decisions: [], changes: ['砍掉回放'], change_affects_stages: [2] })
+    await sendBrief({
+      ...BRIEF_ARGS,
+      decisions: [],
+      changes: ['砍掉回放'],
+      change_affects_stages: [2]
+    })
     const contract = await readPmContract(dir)
     expect(contract.briefs.map((b) => b.status)).toEqual(['confirmed', 'pending'])
   })
@@ -282,7 +294,12 @@ describe('pm_ask', () => {
       options: ['换', '不换'],
       affects_stages: [1]
     } as never)
-    await sendBrief({ ...BRIEF_ARGS, decisions: [], changes: ['加击杀数'], change_affects_stages: [2] })
+    await sendBrief({
+      ...BRIEF_ARGS,
+      decisions: [],
+      changes: ['加击杀数'],
+      change_affects_stages: [2]
+    })
     await expect(
       respond({ kind: 'answer', version: 1, decisionId: 'd1', answer: '换' })
     ).resolves.toBeUndefined()
