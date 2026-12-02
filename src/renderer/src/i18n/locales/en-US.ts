@@ -4183,6 +4183,11 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       scope: 'Phone permission',
       routeLan: 'Local network',
       routeRelay: 'Internet',
+      relayNext: {
+        connect: 'Connect Box Plan',
+        purchase: 'Buy a plan',
+        enable: 'Turn on'
+      },
       copyLink: 'Copy link',
       getApp: 'Get Rebox',
       paired: 'Connected {name}',
@@ -4206,7 +4211,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       save: 'Save',
       relayStatus: {
         off: 'Off',
-        noPlan: 'Connect a Box Plan account first (free accounts work)',
+        noPlan: 'Connect a Box Plan account first',
         noSecret: 'Enter the self-hosted relay secret',
         connecting: 'Connecting to relay',
         online: 'Connected to relay',

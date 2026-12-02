@@ -7,6 +7,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { encode } from 'uqr'
 
 import {
@@ -15,6 +16,7 @@ import {
   type RemoteAccessState,
   type RemoteScope
 } from '@core/shared/remoteAccess'
+import { creatorPlanAPI } from '@renderer/api/creatorPlan'
 import { remoteAPI } from '@renderer/api/remote'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppSegmented from '@renderer/components/AppSegmented.vue'
@@ -23,6 +25,7 @@ import { message } from '@renderer/utils/messageManager'
 import { formatFileSize } from '@renderer/utils/tool'
 
 const { t } = useI18n()
+const router = useRouter()
 
 const POLL_MS = 3000
 /** 离过期不到这么久的码不再拿来显示，免得扫的时候刚好失效 */
@@ -80,7 +83,7 @@ async function toggle(enabled: boolean): Promise<void> {
   const next = await apply(() => remoteAPI.setEnabled(enabled, port.value ?? undefined))
   if (!next) return
   if (enabled && !next.relay.enabled) {
-    // 连着 Box Plan 就顺带开中转，在外面也能连；没连就当没开
+    // 连着 Box Plan 就顺带开中转，在外面也能连；没连就当没开。收不收免费账号由中转决定
     const withRelay = await apply(() => remoteAPI.setRelay({ enabled: true }))
     if (withRelay?.relay.status === 'noPlan')
       await apply(() => remoteAPI.setRelay({ enabled: false }))
@@ -139,6 +142,40 @@ const lanReady = computed(() =>
   Boolean(state.value?.enabled && state.value.running && state.value.addresses.length)
 )
 const relayShown = computed(() => state.value?.relay.enabled === true)
+/**
+ * 「外网」走不通时旁边给出下一步：没连 Box Plan 去连接；中转不收（没订阅）去购买；关着就开启。
+ * 免费账号收不收是中转的配置，这里只看中转的回复，不自己按订阅状态拦。
+ */
+const plan = ref<{ connected: boolean; subscribed: boolean; manageUrl?: string } | null>(null)
+const relayNext = computed<'connect' | 'purchase' | 'enable' | null>(() => {
+  const relay = state.value?.relay
+  if (!relay || relay.status === 'online' || relay.status === 'connecting') return null
+  if (relay.customUrl) return relay.enabled ? null : 'enable'
+  if (relay.status === 'noPlan' || (!relay.enabled && plan.value?.connected === false))
+    return 'connect'
+  if (relay.status === 'unauthorized' && plan.value?.subscribed === false)
+    return plan.value.manageUrl ? 'purchase' : null
+  return relay.enabled ? null : 'enable'
+})
+
+function relayAction(): void {
+  if (relayNext.value === 'connect')
+    void router.push({ path: '/preferences', query: { tab: 'models' } })
+  else if (relayNext.value === 'purchase' && plan.value?.manageUrl)
+    void remoteAPI.openAppPage(plan.value.manageUrl)
+  else if (relayNext.value === 'enable') toggleRelay(true)
+}
+
+async function loadPlan(): Promise<void> {
+  const result = await creatorPlanAPI.state()
+  if (!result.ok) return
+  const status = result.data.summary?.status
+  plan.value = {
+    connected: result.data.connected,
+    subscribed: status === 'active' || status === 'trialing' || status === 'past_due',
+    manageUrl: result.data.summary?.manageUrl
+  }
+}
 const relayOnline = computed(() => state.value?.relay.status === 'online')
 const relayProblem = computed(() => {
   const status = state.value?.relay.status
@@ -208,6 +245,7 @@ async function tick(): Promise<void> {
 
 onMounted(() => {
   void apply(() => remoteAPI.state())
+  void loadPlan()
   timer = setInterval(() => void tick(), POLL_MS)
 })
 
@@ -271,11 +309,22 @@ onBeforeUnmount(() => {
               <span class="route" :class="{ ready: lanReady }">
                 <span class="dot" />{{ $t('profile.remote.routeLan') }}
               </span>
-              <span v-if="relayShown" class="route" :class="{ ready: relayOnline }">
+              <span class="route" :class="{ ready: relayOnline }">
                 <span class="dot" />{{ $t('profile.remote.routeRelay') }}
               </span>
+              <AppButton
+                v-if="relayNext"
+                variant="text"
+                size="small"
+                :disabled="busy"
+                @click="relayAction"
+              >
+                {{ $t(`profile.remote.relayNext.${relayNext}`) }}
+              </AppButton>
             </div>
-            <div v-if="relayProblem" class="setting-desc">{{ relayProblem }}</div>
+            <div v-if="relayProblem && !relayNext" class="setting-desc">
+              {{ relayProblem }}
+            </div>
             <div v-if="relayPlan" class="setting-desc plan-line">
               <span>{{ relayPlan }}</span>
               <AppButton
@@ -511,6 +560,7 @@ onBeforeUnmount(() => {
 
 .routes {
   display: flex;
+  align-items: center;
   gap: var(--space-6);
 }
 
