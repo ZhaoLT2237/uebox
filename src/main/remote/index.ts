@@ -18,7 +18,7 @@ import { promises as fs } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 
-import { app, ipcMain, nativeImage } from 'electron'
+import { app, ipcMain, nativeImage, powerMonitor } from 'electron'
 
 import { findMainWindow } from '../appWindows'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
@@ -33,6 +33,13 @@ import type {
 } from '../../shared/remoteAccess'
 import { isVirtualAdapter, rankLanAddresses } from '../../shared/remoteAccess'
 import { RemoteAuth } from './remoteAuth'
+import {
+  instanceIdOf,
+  lanEndpointsOf,
+  listenUpToDate,
+  listenWithFallback,
+  remoteRunning
+} from './remoteListen'
 import { REMOTE_PAGE_HTML } from './remotePage'
 import type { RelayHost } from './relayHost'
 import { combinedPlan, combinedStatus, relayLinkBase, type RelayEntry } from './relaySet'
@@ -63,6 +70,8 @@ let settings: RemoteSettings = defaults()
 let auth: RemoteAuth | null = null
 let server: RemoteServer | null = null
 let serverHost = ''
+/** 起这个服务时用户要的端口（实际听的可能是换过的随机端口） */
+let serverPort = 0
 /** 连着的中转：官方两台都连，自建的只有一台 */
 let relays: (RelayEntry & { host: RelayHost })[] = []
 /** 没连中转时的原因（off / noPlan / noSecret）；连了以后看 relays */
@@ -184,15 +193,34 @@ function relayOrigins(): string[] {
   return settings.relayUrl ? [settings.relayUrl] : REBOX_RELAY_ORIGINS
 }
 
+/** 手机现在能直连的地址；规则见 remoteListen */
+function lanEndpoints(): string[] {
+  return lanEndpointsOf(serverHost, server?.port, lanAddresses())
+}
+
+/** 中转认的 Key：自建中转是用户填的密钥，官方中转是 Box Plan 的 Key。没有回空串 */
+async function relayAuthKey(): Promise<string> {
+  if (settings.relayUrl) return secret(RELAY_SECRET_ID)
+  const { planConnection } = await import('../ai/creatorPlan/refresh')
+  return (await planConnection())?.apiKey ?? ''
+}
+
 function stopRelays(): void {
   for (const entry of relays) entry.host.stop()
   relays = []
 }
 
-/** 局域网开着就听 0.0.0.0；只开中转时只听本机 */
+/** 局域网开着就听 0.0.0.0；只开中转时只听本机。端口绑不上时怎么办见 remoteListen */
 async function syncServer(): Promise<void> {
   const want = settings.enabled ? '0.0.0.0' : settings.relayEnabled ? '127.0.0.1' : ''
-  if (server && serverHost === want && server.port === settings.port) return
+  if (
+    server &&
+    listenUpToDate(
+      { host: serverHost, port: serverPort, error: lastError },
+      { host: want, port: settings.port }
+    )
+  )
+    return
   const old = server
   server = null
   serverHost = ''
@@ -209,19 +237,23 @@ async function syncServer(): Promise<void> {
     teamState: readTeamState,
     goalState: readGoalState,
     upgradeUrl: UPGRADE_URL,
+    instance: instanceIdOf(settings.hostId),
+    lanEndpoints,
     userData: app.getPath('userData'),
     sendCommand,
     observe: observeAgentRuns
   })
-  try {
-    await instance.start(settings.port, want)
-    server = instance
-    serverHost = want
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    lastError = code === 'EADDRINUSE' || code === 'EACCES' ? code : String(error)
-    console.warn('[Remote] 启动失败:', lastError)
-  }
+  const listening = await listenWithFallback(instance, {
+    port: settings.port,
+    lan: settings.enabled,
+    relay: settings.relayEnabled
+  })
+  lastError = listening.error
+  if (listening.error) console.warn('[Remote] 启动失败:', listening.error)
+  if (!listening.host) return
+  server = instance
+  serverHost = listening.host
+  serverPort = settings.port
 }
 
 async function syncRelay(): Promise<void> {
@@ -230,20 +262,9 @@ async function syncRelay(): Promise<void> {
     relayStatus = 'off'
     return
   }
-  let authKey = ''
-  if (settings.relayUrl) {
-    authKey = await secret(RELAY_SECRET_ID)
-    if (!authKey) {
-      relayStatus = 'noSecret'
-      return
-    }
-  } else {
-    const { planConnection } = await import('../ai/creatorPlan/refresh')
-    authKey = (await planConnection())?.apiKey ?? ''
-    if (!authKey) {
-      relayStatus = 'noPlan'
-      return
-    }
+  if (!(await relayAuthKey())) {
+    relayStatus = settings.relayUrl ? 'noSecret' : 'noPlan'
+    return
   }
   const { RelayHost } = await import('./relayHost')
   const key = Buffer.from(await relayKey(), 'base64url')
@@ -253,7 +274,7 @@ async function syncRelay(): Promise<void> {
     }
     entry.host = new RelayHost({
       url: `${origin.replace(/^http/, 'ws')}/relay/host`,
-      authKey,
+      authKey: relayAuthKey,
       hostId: settings.hostId,
       relayKey: key,
       localPort: () => server?.port ?? null,
@@ -282,7 +303,8 @@ async function state(): Promise<RemoteAccessState> {
     status === 'online' ? relayLinkBase(relays, settings.hostId, await relayKey()) : undefined
   return {
     enabled: settings.enabled,
-    running: server !== null,
+    // 开了局域网就看局域网那个端口绑上没有；绑不上时可能只剩给中转用的本机端口
+    running: remoteRunning(settings.enabled, serverHost),
     port: settings.port,
     addresses: settings.enabled ? rankLanAddresses(lanAddresses()) : [],
     ...(lastError ? { error: lastError } : {}),
@@ -358,6 +380,11 @@ export async function initRemoteAccess(): Promise<void> {
     await auth!.revoke(String(id ?? ''))
     server?.disconnectDevice(String(id ?? ''))
     return state()
+  })
+
+  // 睡醒后旧连接多半已经断了，TCP 却不会马上告诉这边：别等心跳，马上查一遍
+  powerMonitor.on('resume', () => {
+    for (const entry of relays) entry.host.kick()
   })
 
   if (settings.enabled || settings.relayEnabled) await sync()
