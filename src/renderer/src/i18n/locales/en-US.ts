@@ -6414,7 +6414,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         xhigh: 'Extra high',
         max: 'Max'
       },
-      clamped: '{model} has no {chosen} level — this run uses {actual} instead',
       fast: 'Fast',
       fastDesc: 'Faster responses, uses about 2× quota'
     },
