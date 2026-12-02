@@ -4,6 +4,7 @@
  * 从 `agentV3.ts` 拆出来。
  */
 
+import { notifyAgentRun } from '../agent-v3/host/runObserver'
 import { ipcMain } from 'electron'
 
 import { projectPathKey } from '../agent-v3/core/projectPathKey'
@@ -91,7 +92,10 @@ export async function prepareTeam(
   const team = options.team
   if (!team || options.mode === 'ask') return
   // 名册、任务板、留言一变就告诉界面去重读 —— 任务板面板靠它跟上，不用轮询
-  const changed = (): void => emit('agent-v3:team-board', { sessionId: ctx.sessionId })
+  const changed = (): void => {
+    emit('agent-v3:team-board', { sessionId: ctx.sessionId })
+    notifyAgentRun({ type: 'team', sessionId: ctx.sessionId })
+  }
   const store = createTeamStore(teamDirsFor(ctx.sessionId), Date.now, changed)
   await store.ensure()
   // 上次运行没交回的活（盒子关了、崩了）不会再交回来了；不收掉，界面上会一直挂着「正在写」
@@ -112,7 +116,10 @@ export async function prepareTeam(
       }, TEAM_LIVE_COALESCE_MS)
     },
     // 队员的动态当场推，不让界面为一行字重读整份任务板
-    (activity) => emit('agent-v3:team-activity', { sessionId: ctx.sessionId, ...activity })
+    (activity) => {
+      emit('agent-v3:team-activity', { sessionId: ctx.sessionId, ...activity })
+      notifyAgentRun({ type: 'team-activity', sessionId: ctx.sessionId, ...activity })
+    }
   )
   liveTeams.set(ctx.sessionId, live)
   ctx.team = {
@@ -165,7 +172,7 @@ const TEAM_LIVE_COALESCE_MS = 120
 export const liveTeams = new Map<string, TeamLive>()
 
 /** 任务板面板要的一整份。不是工作室的会话返回 null */
-async function readTeamState(sessionId: string): Promise<TeamStateView | null> {
+export async function readTeamState(sessionId: string): Promise<TeamStateView | null> {
   // 外部团队（Claude Code 当大脑）没有盒子侧的对话，账在 external.json 里
   if (isExternalTeamId(sessionId)) return readExternalTeamState(sessionId)
   const team = (await loadExecutionOptions(sessionId))?.team
