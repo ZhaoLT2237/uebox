@@ -300,6 +300,7 @@ import { notifyPluginInstallFailure } from '@renderer/hooks/usePluginInstallNoti
 import { confirmDialog } from '@renderer/utils/dialog'
 import {
   PhArrowClockwise,
+  PhChatCircleText,
   PhCode,
   PhFolderMinus,
   PhFolderOpen,
@@ -329,8 +330,11 @@ import CollectionNameModal from './CollectionNameModal.vue'
 import DragOverlay from '@renderer/components/DragOverlay.vue'
 import { h, ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+import { projectChatRoute } from '@renderer/common/chatRoute'
 
 const { t } = useI18n()
+const router = useRouter()
 
 // 已通过 WebSocket 连接的工程列表
 /**
@@ -1335,6 +1339,7 @@ const buildMenuItems = (
       label: t('page.home.project.menu.openLocation'),
       icon: PhFolderOpen
     },
+    { key: 'new-chat', label: t('page.home.project.menu.newChat'), icon: PhChatCircleText },
     { type: 'divider' },
     // === 第二区：项目管理与整理 ===
     {
@@ -1679,6 +1684,12 @@ const handleMenuClick = async (key: string) => {
     await handleUalinkRemove(activeProject.value)
   } else if (key === 'ualink-install') {
     await handleUalinkInstall(activeProject.value)
+  } else if (key === 'new-chat') {
+    // 还没在虚幻编辑器里打开过的项目，侧边栏和「归入项目」里都还没有它；
+    // 从卡片直接开，这条对话一开始就属于它
+    const { projectName, projectPath } = activeProject.value
+    if (!projectName) return
+    await router.push(projectChatRoute(projectName, projectPath || undefined))
   } else if (key === 'open-location') {
     const target = activeProject.value.originPath || activeProject.value.projectPath
     if (!target) {

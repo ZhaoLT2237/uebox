@@ -1949,6 +1949,7 @@ export default {
           open: '打开项目',
           rename: '重命名',
           openLocation: '打开目录',
+          newChat: '在此项目下新建对话',
           openSln: '打开 C++ 项目',
           changeCover: '自定义封面',
           restoreAutoCover: '恢复自动封面',

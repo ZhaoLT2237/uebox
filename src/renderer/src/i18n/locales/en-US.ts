@@ -1988,6 +1988,7 @@ First work out why the install failed from the output above. If you can run comm
           open: 'Open Project',
           rename: 'Rename',
           openLocation: 'Open Location',
+          newChat: 'New chat in this project',
           openSln: 'Open VS Solution',
           changeCover: 'Custom Cover',
           restoreAutoCover: 'Restore Automatic Cover',
