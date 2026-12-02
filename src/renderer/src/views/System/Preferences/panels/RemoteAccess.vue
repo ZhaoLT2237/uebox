@@ -16,7 +16,6 @@ import {
   type RemoteAccessState,
   type RemoteScope
 } from '@core/shared/remoteAccess'
-import { creatorPlanAPI } from '@renderer/api/creatorPlan'
 import { remoteAPI } from '@renderer/api/remote'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppSegmented from '@renderer/components/AppSegmented.vue'
@@ -83,10 +82,8 @@ async function toggle(enabled: boolean): Promise<void> {
   const next = await apply(() => remoteAPI.setEnabled(enabled, port.value ?? undefined))
   if (!next) return
   if (enabled && !next.relay.enabled) {
-    // 连着 Box Plan 就顺带开中转，在外面也能连；没连就当没开。收不收免费账号由中转决定
-    const withRelay = await apply(() => remoteAPI.setRelay({ enabled: true }))
-    if (withRelay?.relay.status === 'noPlan')
-      await apply(() => remoteAPI.setRelay({ enabled: false }))
+    // 顺带开中转，在外面也能连。没连 Box Plan 时中转先等着，连上后主进程自己连
+    await apply(() => remoteAPI.setRelay({ enabled: true }))
   } else if (!enabled && next.relay.enabled) {
     await apply(() => remoteAPI.setRelay({ enabled: false }))
   }
@@ -146,11 +143,13 @@ const relayShown = computed(() => state.value?.relay.enabled === true)
  * 「外网」走不通时旁边给出下一步：没连 Box Plan 去连接；中转不收（没订阅）去购买；关着就开启。
  * 免费账号收不收是中转的配置，这里只看中转的回复，不自己按订阅状态拦。
  */
-const plan = ref<{ connected: boolean; subscribed: boolean; manageUrl?: string } | null>(null)
+const plan = computed(() => state.value?.relay.account)
 const relayNext = computed<'connect' | 'purchase' | 'enable' | null>(() => {
   const relay = state.value?.relay
   if (!relay || relay.status === 'online' || relay.status === 'connecting') return null
   if (relay.customUrl) return relay.enabled ? null : 'enable'
+  // 还不知道 Box Plan 连没连：先不给按钮，免得给错
+  if (!plan.value && !relay.enabled) return null
   if (relay.status === 'noPlan' || (!relay.enabled && plan.value?.connected === false))
     return 'connect'
   if (relay.status === 'unauthorized' && plan.value?.subscribed === false)
@@ -159,23 +158,20 @@ const relayNext = computed<'connect' | 'purchase' | 'enable' | null>(() => {
 })
 
 function relayAction(): void {
-  if (relayNext.value === 'connect')
+  if (relayNext.value === 'connect') {
+    // 先把中转记成要开：连上 Box Plan 后主进程会自己连上。不走 apply：轮询正占着 busy 时会被丢掉
+    if (!state.value?.relay.enabled)
+      remoteAPI
+        .setRelay({ enabled: true })
+        .catch((error: Error) =>
+          message.error(t('profile.remote.failed', { error: error.message }))
+        )
     void router.push({ path: '/preferences', query: { tab: 'models' } })
-  else if (relayNext.value === 'purchase' && plan.value?.manageUrl)
+  } else if (relayNext.value === 'purchase' && plan.value?.manageUrl)
     void remoteAPI.openAppPage(plan.value.manageUrl)
   else if (relayNext.value === 'enable') toggleRelay(true)
 }
 
-async function loadPlan(): Promise<void> {
-  const result = await creatorPlanAPI.state()
-  if (!result.ok) return
-  const status = result.data.summary?.status
-  plan.value = {
-    connected: result.data.connected,
-    subscribed: status === 'active' || status === 'trialing' || status === 'past_due',
-    manageUrl: result.data.summary?.manageUrl
-  }
-}
 const relayOnline = computed(() => state.value?.relay.status === 'online')
 const relayProblem = computed(() => {
   const status = state.value?.relay.status
@@ -245,7 +241,6 @@ async function tick(): Promise<void> {
 
 onMounted(() => {
   void apply(() => remoteAPI.state())
-  void loadPlan()
   timer = setInterval(() => void tick(), POLL_MS)
 })
 

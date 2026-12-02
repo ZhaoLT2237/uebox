@@ -23,6 +23,7 @@ import { app, ipcMain, nativeImage, powerMonitor } from 'electron'
 import { findMainWindow } from '../appWindows'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
 import { readGoalState, readTeamState } from '../ipc/agentV3Team'
+import { onPlanConnectionChanged } from '../ai/creatorPlan/connectionEvents'
 import { CREATOR_PLAN_ORIGIN, REBOX_RELAY_ORIGINS } from '../ai/creatorPlan/endpoint'
 import type {
   RemoteAccessState,
@@ -41,6 +42,8 @@ import {
   remoteRunning
 } from './remoteListen'
 import { REMOTE_PAGE_HTML } from './remotePage'
+import { relayAccount } from './relayAccount'
+import { createSerialQueue } from './serialQueue'
 import type { RelayHost } from './relayHost'
 import { combinedPlan, combinedStatus, relayLinkBase, type RelayEntry } from './relaySet'
 import type { RemoteServer } from './remoteServer'
@@ -77,6 +80,8 @@ let relays: (RelayEntry & { host: RelayHost })[] = []
 /** 没连中转时的原因（off / noPlan / noSecret）；连了以后看 relays */
 let relayStatus: RemoteRelayStatus = 'off'
 let lastError: string | undefined
+/** 正在退出：排在队里的同步不再连中转 */
+let shuttingDown = false
 const pendingCommands = new Map<
   string,
   { resolve: (result: RemoteCommandResult) => void; timer: NodeJS.Timeout }
@@ -186,8 +191,8 @@ async function relayKey(): Promise<string> {
   return key
 }
 
-/** 免费档升级：中转站的网页端，在那里订阅 Box Plan */
-const UPGRADE_URL = `${CREATOR_PLAN_ORIGIN}/`
+/** 免费档升级：中转站网页端的套餐页 */
+const UPGRADE_URL = `${CREATOR_PLAN_ORIGIN}/plans`
 
 function relayOrigins(): string[] {
   return settings.relayUrl ? [settings.relayUrl] : REBOX_RELAY_ORIGINS
@@ -256,13 +261,19 @@ async function syncServer(): Promise<void> {
   serverPort = settings.port
 }
 
+/** 现在这批中转连接用的认证 Key；没连时为空。Box Plan 重新导入时 Key 没变就不用重连 */
+let relayAuthInUse = ''
+
 async function syncRelay(): Promise<void> {
   stopRelays()
+  relayAuthInUse = ''
+  if (shuttingDown) return
   if (!settings.relayEnabled) {
     relayStatus = 'off'
     return
   }
-  if (!(await relayAuthKey())) {
+  const authKey = await relayAuthKey()
+  if (!authKey) {
     relayStatus = settings.relayUrl ? 'noSecret' : 'noPlan'
     return
   }
@@ -289,11 +300,30 @@ async function syncRelay(): Promise<void> {
     return entry
   })
   for (const entry of relays) entry.host.start()
+  // 连上了才记：中途抛错时留空，下次 Box Plan 变化还会再试
+  relayAuthInUse = authKey
 }
 
-async function sync(): Promise<void> {
-  await syncServer()
-  await syncRelay()
+/** 同步一次一个，见 serialQueue */
+const serially = createSerialQueue()
+
+function sync(): Promise<void> {
+  return serially(async () => {
+    await syncServer()
+    await syncRelay()
+  })
+}
+
+/** Box Plan 连上、断开或换了 Key：官方中转跟着连上或停掉 */
+function syncRelayForPlan(): void {
+  if (!settings.relayEnabled || settings.relayUrl) return
+  serially(async () => {
+    if ((await relayAuthKey()) === relayAuthInUse) return
+    await syncRelay()
+  }).catch((error: unknown) => {
+    // 不记进 lastError：那是本机服务的错，记了会让下次同步把好好的服务重启一遍
+    console.warn('[Remote] 中转重连失败:', error)
+  })
 }
 
 async function state(): Promise<RemoteAccessState> {
@@ -322,6 +352,7 @@ async function state(): Promise<RemoteAccessState> {
           }
         : {}),
       customUrl: settings.relayUrl,
+      account: await relayAccount(status === 'unauthorized'),
       hasSecret: Boolean(await secret(RELAY_SECRET_ID)),
       ...(linkBase ? { linkBase } : {})
     }
@@ -382,6 +413,9 @@ export async function initRemoteAccess(): Promise<void> {
     return state()
   })
 
+  // 官方中转用 Box Plan 的 Key：连上就连中转，断开就停，不用用户再点一次开关
+  onPlanConnectionChanged(syncRelayForPlan)
+
   // 睡醒后旧连接多半已经断了，TCP 却不会马上告诉这边：别等心跳，马上查一遍
   powerMonitor.on('resume', () => {
     for (const entry of relays) entry.host.kick()
@@ -391,6 +425,7 @@ export async function initRemoteAccess(): Promise<void> {
 }
 
 export async function shutdownRemoteAccess(): Promise<void> {
+  shuttingDown = true
   stopRelays()
   const old = server
   server = null

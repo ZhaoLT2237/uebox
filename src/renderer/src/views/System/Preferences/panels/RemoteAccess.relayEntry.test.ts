@@ -26,13 +26,20 @@ function snapshot(): RemoteAccessState {
       enabled: relayEnabled,
       status: relayStatus ?? (relayEnabled ? 'online' : 'off'),
       customUrl: '',
-      hasSecret: false
+      hasSecret: false,
+      account: {
+        connected: plan.connected,
+        subscribed: plan.status === 'active',
+        ...(plan.status ? { manageUrl: 'https://plan.example/manage' } : {})
+      }
     }
   }
 }
 
 const push = vi.fn()
-const setRelay = vi.fn(async () => snapshot())
+const setRelay = vi.fn<(options: { enabled: boolean }) => Promise<RemoteAccessState>>(async () =>
+  snapshot()
+)
 const openAppPage = vi.fn()
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
@@ -40,21 +47,8 @@ vi.mock('@renderer/api/remote', () => ({
   remoteAPI: {
     state: vi.fn(async () => snapshot()),
     createPairing: vi.fn(async () => snapshot()),
-    setRelay: () => setRelay(),
+    setRelay: (options: { enabled: boolean }) => setRelay(options),
     openAppPage: (url: string) => openAppPage(url)
-  }
-}))
-vi.mock('@renderer/api/creatorPlan', () => ({
-  creatorPlanAPI: {
-    state: vi.fn(async () => ({
-      ok: true,
-      data: {
-        connected: plan.connected,
-        summary: plan.status
-          ? { status: plan.status, manageUrl: 'https://plan.example/manage' }
-          : null
-      }
-    }))
   }
 }))
 
@@ -88,6 +82,8 @@ it('没连 Box Plan：显示外网，点按钮去模型页连接', async () => {
 
   expect(wrapper.find('.routes').text()).toContain('外网')
   await click(wrapper, '连接 Box Plan')
+  // 先把中转记成要开，连上 Box Plan 后主进程自己连
+  expect(setRelay).toHaveBeenCalledWith({ enabled: true })
   expect(push).toHaveBeenCalledWith({ path: '/preferences', query: { tab: 'models' } })
   wrapper.unmount()
 })
@@ -109,7 +105,7 @@ it('连了账号、中转关着：不论订阅与否都给开启，收不收由�
   const wrapper = await mountPanel()
 
   await click(wrapper, '开启')
-  expect(setRelay).toHaveBeenCalled()
+  expect(setRelay).toHaveBeenCalledWith({ enabled: true })
   wrapper.unmount()
 })
 
