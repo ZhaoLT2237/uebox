@@ -21,6 +21,14 @@ import type { TSchema } from 'typebox'
 import { toPiContent } from '../../capabilities/mcp/McpClientManager'
 import { toVendorSafeSchema } from '../../capabilities/mcp/vendorSchema'
 import type { DriverResult } from '../../capabilities/computerUse/driver'
+import {
+  HeldInputError,
+  KEY_VOCABULARY,
+  virtualKey,
+  type HeldInput,
+  type HeldInputResult,
+  type MouseButton
+} from '../../capabilities/computerUse/heldInput'
 import driverTools from '../../capabilities/computerUse/driverTools.json'
 import {
   appKey,
@@ -91,7 +99,9 @@ const SEARCH_TEXT: Record<string, string> = {
   drag: '在其他程序窗口里拖拽 drag desktop app',
   invoke_menu: '点其他程序的菜单栏菜单项 menu bar item desktop app',
   bring_to_front: '把其他程序的窗口切到前台 bring window to front',
-  kill_app: '强制结束其他程序 关掉进程 kill desktop program'
+  kill_app: '强制结束其他程序 关掉进程 kill desktop program',
+  hold_inputs: '按住按键 游戏里走路 奔跑 按住鼠标 打包版试玩 hold key game movement walk',
+  mouse_move_relative: '相对移动鼠标 游戏里转视角 转镜头 mouse look turn camera game'
 }
 
 function riskOf(name: string): ToolRisk {
@@ -258,6 +268,184 @@ export interface ComputerToolsOptions {
    * 盒子拿它显示屏幕提示、挂 Esc 急停（见 `capabilities/computerUse/activity.ts`）
    */
   onAction?: (args: Record<string, unknown>) => () => void
+  /** 按住输入和相对鼠标移动。不给就没有这两个工具 */
+  heldInput?: HeldInputPort
+}
+
+/** `capabilities/computerUse/heldInput.ts` 的 `HeldInput` 里这里用到的部分 */
+export type HeldInputPort = Pick<HeldInput, 'hold' | 'moveRelative'>
+
+const TARGET_PROPS = {
+  pid: { type: 'integer', description: 'Target process ID, from `list_windows`.' },
+  window_id: { type: 'integer', description: 'Target window (HWND), from `list_windows`.' }
+}
+
+const HOLD_SCHEMA = {
+  type: 'object',
+  properties: {
+    ...TARGET_PROPS,
+    keys: {
+      type: 'array',
+      items: { type: 'string' },
+      description: `Keys to hold together, e.g. ["w"] or ["w", "shift"]. Names: ${KEY_VOCABULARY}.`
+    },
+    buttons: {
+      type: 'array',
+      items: { type: 'string', enum: ['left', 'right', 'middle'] },
+      description: 'Mouse buttons to hold, pressed at the current pointer position.'
+    },
+    duration_ms: {
+      type: 'integer',
+      minimum: 1,
+      maximum: 5000,
+      description: 'How long to hold, 1 to 5000 ms.'
+    }
+  },
+  required: ['pid', 'window_id', 'duration_ms'],
+  additionalProperties: false
+}
+
+const MOVE_SCHEMA = {
+  type: 'object',
+  properties: {
+    ...TARGET_PROPS,
+    dx: { type: 'integer', description: 'Horizontal movement in mouse counts; positive is right.' },
+    dy: { type: 'integer', description: 'Vertical movement in mouse counts; positive is down.' },
+    duration_ms: {
+      type: 'integer',
+      minimum: 0,
+      maximum: 10000,
+      description: 'Spread the movement over this many ms (0 to 10000). Default 0: one step.'
+    }
+  },
+  required: ['pid', 'window_id', 'dx', 'dy'],
+  additionalProperties: false
+}
+
+const HOLD_DESCRIPTION =
+  'Hold keys and/or mouse buttons down in a window for a set time, then release them all. ' +
+  'Use it for games and other apps that read whether a key is held each frame (walking, sprinting, holding fire): ' +
+  '`press_key` is a tap too short for them to notice. ' +
+  'The window is brought to the foreground first and stays there. ' +
+  'Input stops early and everything is released if another window takes the foreground or the run is stopped. ' +
+  'Look with `get_window_state` afterwards to see what happened.'
+
+const MOVE_DESCRIPTION =
+  'Move the mouse by a relative amount, as a physical mouse would, in a window that has captured the pointer, ' +
+  'such as turning the camera in a 3D game. Games like this read movement, not position, so coordinates do not work there. ' +
+  'The window is brought to the foreground first and stays there. ' +
+  'How far the view turns per count depends on the game: move a little, look with `get_window_state`, then adjust.'
+
+const INTERRUPTED: Record<NonNullable<HeldInputResult['interrupted']>, string> = {
+  cancelled: 'the run was stopped',
+  focus_lost: 'another window took the foreground',
+  delivery_failed: 'Windows did not accept the input'
+}
+
+const FOREGROUND_REFUSAL =
+  'Windows would not bring that window to the foreground, so nothing was sent. Ask the user to click the window once, then retry.'
+
+function heldInputTools(
+  port: HeldInputPort,
+  options: ComputerToolsOptions,
+  book: TargetBook,
+  self: SelfIdentity,
+  metaFor: (name: string, namespace: string) => ToolMeta
+): UnrealAgentTool<never>[] {
+  /** 目标窗口切到前台，再交给助手。助手按住期间一直盯着前台 */
+  const run = async (
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    send: (hwnd: number) => Promise<HeldInputResult>
+  ): Promise<HeldInputResult> => {
+    const { refusal } = await resolve(name, args, book, self, signal)
+    if (refusal) throw new Error(refusal)
+    const done = options.onAction?.(args)
+    try {
+      const front = await options.call(
+        'bring_to_front',
+        { pid: args.pid, window_id: args.window_id },
+        signal
+      )
+      if (front.isError) throw new Error(`${FOREGROUND_REFUSAL}\n${textOf(front)}`)
+      return await send(Number(args.window_id)).catch((error: unknown) => {
+        if (error instanceof HeldInputError && error.code === 'foreground_unavailable') {
+          throw new Error(FOREGROUND_REFUSAL)
+        }
+        throw error
+      })
+    } finally {
+      done?.()
+    }
+  }
+
+  const report = (result: HeldInputResult, what: string): AgentToolResult<unknown> => {
+    if (result.releaseFailures > 0) {
+      throw new Error(
+        `${what}, but ${result.releaseFailures} input(s) could not be released and may still be held. Tell the user.`
+      )
+    }
+    const ended = result.interrupted
+      ? `Stopped after ${result.elapsedMs} ms because ${INTERRUPTED[result.interrupted]}`
+      : `Done in ${result.elapsedMs} ms`
+    return {
+      content: [{ type: 'text', text: `${what}. ${ended}.` }],
+      details: { result }
+    }
+  }
+
+  const hold = {
+    name: 'hold_inputs',
+    description: HOLD_DESCRIPTION,
+    parameters: toVendorSafeSchema(HOLD_SCHEMA) as TSchema,
+    executionMode: 'sequential',
+    execute: (_id: string, params: unknown, signal?: AbortSignal) =>
+      runAbortable('hold_inputs', signal, async () => {
+        const args = (params ?? {}) as Record<string, unknown>
+        const names = Array.isArray(args.keys) ? args.keys.map(String) : []
+        const buttons = (Array.isArray(args.buttons) ? args.buttons.map(String) : []).filter(
+          (b): b is MouseButton => b === 'left' || b === 'right' || b === 'middle'
+        )
+        const unknown = names.filter((n) => !virtualKey(n))
+        if (unknown.length) {
+          throw new Error(`Unknown key name: ${unknown.join(', ')}. Names: ${KEY_VOCABULARY}.`)
+        }
+        if (!names.length && !buttons.length) throw new Error('Give at least one key or button.')
+        const duration = Math.min(5000, Math.max(1, Math.round(Number(args.duration_ms) || 0)))
+        const keys = names.map((n) => virtualKey(n)!)
+        const result = await run('hold_inputs', args, signal, (hwnd) =>
+          port.hold(hwnd, keys, buttons, duration, signal)
+        )
+        return report(
+          result,
+          `Held ${[...names, ...buttons.map((b) => `${b} button`)].join(' + ')}`
+        )
+      }),
+    unrealBox: metaFor('hold_inputs', 'computer.input')
+  }
+
+  const move = {
+    name: 'mouse_move_relative',
+    description: MOVE_DESCRIPTION,
+    parameters: toVendorSafeSchema(MOVE_SCHEMA) as TSchema,
+    executionMode: 'sequential',
+    execute: (_id: string, params: unknown, signal?: AbortSignal) =>
+      runAbortable('mouse_move_relative', signal, async () => {
+        const args = (params ?? {}) as Record<string, unknown>
+        const dx = Math.round(Number(args.dx) || 0)
+        const dy = Math.round(Number(args.dy) || 0)
+        const duration = Math.min(10000, Math.max(0, Math.round(Number(args.duration_ms) || 0)))
+        const result = await run('mouse_move_relative', args, signal, (hwnd) =>
+          port.moveRelative(hwnd, dx, dy, duration, signal)
+        )
+        const moved = result.moved ?? { dx: 0, dy: 0 }
+        return report(result, `Moved the mouse by (${moved.dx}, ${moved.dy})`)
+      }),
+    unrealBox: metaFor('mouse_move_relative', 'computer.input')
+  }
+
+  return [hold, move] as unknown as UnrealAgentTool<never>[]
 }
 
 export function createComputerTools(options: ComputerToolsOptions): UnrealAgentTool<never>[] {
@@ -265,26 +453,28 @@ export function createComputerTools(options: ComputerToolsOptions): UnrealAgentT
   const book = new TargetBook(options.call)
   const defs = (driverTools as { tools: DriverToolDef[] }).tools
 
-  const tools = defs.map((def) => {
-    const meta: ToolMeta = {
-      namespace: INPUT_TOOLS.has(def.name) ? 'computer.input' : 'computer',
-      risk: riskOf(def.name),
-      ...(SEARCH_TEXT[def.name] ? { searchText: SEARCH_TEXT[def.name] } : {}),
-      approvalScope: async (args) => {
-        const { apps, refusal } = await resolve(def.name, args, book, self).catch(() => ({
-          apps: [],
-          refusal: 'unresolved'
-        }))
-        // 要拒绝的不弹卡片：execute 里会拒，问了用户也白问
-        if (refusal || !apps.length) return undefined
-        const recipient = options.recipient?.()
-        return {
-          key: `computer:${apps.map((a) => a.key).join('+')}`,
-          label: apps.map((a) => a.label).join('、'),
-          ...(recipient ? { recipient } : {})
-        }
+  const metaFor = (name: string, namespace: string): ToolMeta => ({
+    namespace,
+    risk: riskOf(name),
+    ...(SEARCH_TEXT[name] ? { searchText: SEARCH_TEXT[name] } : {}),
+    approvalScope: async (args) => {
+      const { apps, refusal } = await resolve(name, args, book, self).catch(() => ({
+        apps: [],
+        refusal: 'unresolved'
+      }))
+      // 要拒绝的不弹卡片：execute 里会拒，问了用户也白问
+      if (refusal || !apps.length) return undefined
+      const recipient = options.recipient?.()
+      return {
+        key: `computer:${apps.map((a) => a.key).join('+')}`,
+        label: apps.map((a) => a.label).join('、'),
+        ...(recipient ? { recipient } : {})
       }
     }
+  })
+
+  const driverBacked = defs.map((def) => {
+    const meta = metaFor(def.name, INPUT_TOOLS.has(def.name) ? 'computer.input' : 'computer')
 
     return {
       name: def.name,
@@ -319,6 +509,10 @@ export function createComputerTools(options: ComputerToolsOptions): UnrealAgentT
       unrealBox: meta
     } as unknown as UnrealAgentTool<never>
   })
+
+  const tools = options.heldInput
+    ? [...driverBacked, ...heldInputTools(options.heldInput, options, book, self, metaFor)]
+    : driverBacked
 
   const declared = new Set<string>(COMPUTER_TOOL_NAMES)
   for (const tool of tools) {

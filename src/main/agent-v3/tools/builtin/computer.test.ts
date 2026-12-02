@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 
 import type { DriverResult } from '../../capabilities/computerUse/driver'
 import { collectTargets, resolveTargets } from '../../capabilities/computerUse/targets'
@@ -6,7 +6,8 @@ import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 
 import type { UnrealAgentTool } from '../defineTool'
 import { COMPUTER_TOOL_NAMES } from '../toolNames'
-import { createComputerTools, type DriverCall } from './computer'
+import { HeldInputError, type HeldInputResult } from '../../capabilities/computerUse/heldInput'
+import { createComputerTools, type DriverCall, type HeldInputPort } from './computer'
 
 const SELF = { pid: 100, exe: 'unreal-agent.exe' }
 
@@ -52,8 +53,27 @@ function fakeDriver(): { call: DriverCall; calls: [string, Record<string, unknow
   return { call, calls }
 }
 
-function tools(call: DriverCall): Record<string, UnrealAgentTool<never>> {
-  const list = createComputerTools({ call, self: SELF, recipient: () => 'Box Plan' })
+interface FakePort {
+  hold: Mock<HeldInputPort['hold']>
+  moveRelative: Mock<HeldInputPort['moveRelative']>
+}
+
+function fakePort(result: Partial<HeldInputResult> = {}): FakePort {
+  const done = { elapsedMs: 1500, releaseFailures: 0, ...result }
+  return {
+    hold: vi.fn<HeldInputPort['hold']>(async () => done),
+    moveRelative: vi.fn<HeldInputPort['moveRelative']>(async (_hwnd, dx, dy) => ({
+      ...done,
+      moved: { dx, dy }
+    }))
+  }
+}
+
+function tools(
+  call: DriverCall,
+  heldInput: HeldInputPort = fakePort()
+): Record<string, UnrealAgentTool<never>> {
+  const list = createComputerTools({ call, self: SELF, recipient: () => 'Box Plan', heldInput })
   return Object.fromEntries(list.map((t) => [t.name, t]))
 }
 
@@ -209,5 +229,94 @@ describe('collectTargets / resolveTargets', () => {
     )
     expect(resolved.apps.map((a) => a.key)).toEqual(['mygame'])
     expect(resolved.unresolved).toEqual([{ window: 'nothing' }])
+  })
+})
+
+describe('按住输入和相对移动', () => {
+  it('先把目标窗口切到前台，再按住', async () => {
+    const { call, calls } = fakeDriver()
+    const port = fakePort()
+    const result = await run(tools(call, port).hold_inputs, {
+      pid: 300,
+      window_id: 3,
+      keys: ['w', 'shift'],
+      duration_ms: 1500
+    })
+    expect(calls.find(([t]) => t === 'bring_to_front')?.[1]).toEqual({ pid: 300, window_id: 3 })
+    expect(port.hold).toHaveBeenCalledWith(
+      3,
+      [
+        { vk: 0x57, extended: false },
+        { vk: 0xa0, extended: false }
+      ],
+      [],
+      1500,
+      undefined
+    )
+    expect(JSON.stringify(result.content)).toContain('Held w + shift')
+  })
+
+  it('盒子自己的窗口照样拒绝，什么都不发', async () => {
+    const { call, calls } = fakeDriver()
+    const port = fakePort()
+    await expect(
+      run(tools(call, port).hold_inputs, { pid: 100, window_id: 1, keys: ['w'], duration_ms: 100 })
+    ).rejects.toThrow(/Unreal Box itself/)
+    expect(port.hold).not.toHaveBeenCalled()
+    expect(calls.some(([t]) => t === 'bring_to_front')).toBe(false)
+  })
+
+  it('认不出的键名报出可用的键名', async () => {
+    const { call } = fakeDriver()
+    await expect(
+      run(tools(call).hold_inputs, { pid: 300, window_id: 3, keys: ['jump'], duration_ms: 100 })
+    ).rejects.toThrow(/Unknown key name: jump/)
+  })
+
+  it('切不到前台就请用户点一下窗口', async () => {
+    const { call } = fakeDriver()
+    const port = fakePort()
+    port.hold.mockRejectedValueOnce(new HeldInputError('foreground_unavailable', 'x'))
+    await expect(
+      run(tools(call, port).hold_inputs, { pid: 300, window_id: 3, keys: ['w'], duration_ms: 100 })
+    ).rejects.toThrow(/click the window once/)
+  })
+
+  it('中途换了前台如实说', async () => {
+    const { call } = fakeDriver()
+    const port = fakePort({ elapsedMs: 400, interrupted: 'focus_lost' })
+    const result = await run(tools(call, port).hold_inputs, {
+      pid: 300,
+      window_id: 3,
+      keys: ['w'],
+      duration_ms: 2000
+    })
+    expect(JSON.stringify(result.content)).toContain(
+      'Stopped after 400 ms because another window took the foreground'
+    )
+  })
+
+  it('有键没松开算失败，让模型告诉用户', async () => {
+    const { call } = fakeDriver()
+    const port = fakePort({ releaseFailures: 1 })
+    await expect(
+      run(tools(call, port).hold_inputs, { pid: 300, window_id: 3, keys: ['w'], duration_ms: 100 })
+    ).rejects.toThrow(/may still be held/)
+  })
+
+  it('相对移动按程序审批，和其他工具同一把钥匙', async () => {
+    const { call } = fakeDriver()
+    const port = fakePort()
+    const t = tools(call, port)
+    const scope = await t.mouse_move_relative.unrealBox.approvalScope?.({
+      pid: 300,
+      window_id: 3,
+      dx: 200,
+      dy: 0
+    })
+    expect(scope?.key).toBe('computer:mygame')
+    const result = await run(t.mouse_move_relative, { pid: 300, window_id: 3, dx: 200, dy: -50 })
+    expect(port.moveRelative).toHaveBeenCalledWith(3, 200, -50, 0, undefined)
+    expect(JSON.stringify(result.content)).toContain('(200, -50)')
   })
 })

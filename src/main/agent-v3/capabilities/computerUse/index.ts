@@ -11,6 +11,7 @@ import { app, globalShortcut } from 'electron'
 import { activeAgents, requestStop } from '../../../ipc/agentV3Runs'
 import { ComputerActivity, sendsEscape } from './activity'
 import { DriverHost, platformKey, resolveDriverBinary, type DriverResult } from './driver'
+import { HeldInput } from './heldInput'
 import { ComputerOverlay } from './overlay'
 
 const ENV_PATH = 'UNREAL_BOX_CUA_DRIVER_PATH'
@@ -43,11 +44,29 @@ export function computerUseAvailable(): boolean {
  * PowerShell 约一秒）无所谓；盒子自己不带调用系统 API 的原生模块。
  * 对没按下的键发抬起没有副作用。
  */
-function releaseHeldKeys(): void {
-  // Shift Ctrl Alt LWin RWin 及左右键位，加 WASD、空格。只抬起系统认为按着的：
+function releaseHeldKeys(extra: number[] = []): void {
+  // Shift Ctrl Alt LWin RWin 及左右键位，加 WASD、空格，再加这次按住的键。只抬起系统认为按着的：
   // 单独一个 Alt 抬起会让有的程序进入菜单模式
   const keys = [
-    0x10, 0x11, 0x12, 0x5b, 0x5c, 0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0x57, 0x41, 0x53, 0x44, 0x20
+    ...new Set([
+      0x10,
+      0x11,
+      0x12,
+      0x5b,
+      0x5c,
+      0xa0,
+      0xa1,
+      0xa2,
+      0xa3,
+      0xa4,
+      0xa5,
+      0x57,
+      0x41,
+      0x53,
+      0x44,
+      0x20,
+      ...extra
+    ])
   ]
   const script = [
     "Add-Type -Namespace U -Name K -MemberDefinition '" +
@@ -75,8 +94,11 @@ const host = new DriverHost(
   },
   () => join(app.getPath('userData'), 'computer-use'),
   undefined,
-  releaseHeldKeys
+  () => releaseHeldKeys()
 )
+
+/** 按住输入和相对鼠标移动（驱动还没有，见 `heldInput.ts`） */
+export const heldInput = new HeldInput({ releaseKeys: releaseHeldKeys })
 
 export function callDriver(
   tool: string,
@@ -117,5 +139,6 @@ export function beginComputerAction(sessionId: string, args: unknown): () => voi
 /** 盒子退出时调。驱动是子进程，stdin 一关它自己就退 */
 export function shutdownComputerUse(): Promise<void> {
   overlay.hide()
+  heldInput.shutdown()
   return host.reset()
 }

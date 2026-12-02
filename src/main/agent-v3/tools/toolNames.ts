@@ -131,7 +131,10 @@ export const COMPUTER_TOOL_NAMES = [
   'drag',
   'invoke_menu',
   'bring_to_front',
-  'kill_app'
+  'kill_app',
+  // 下面两个是盒子自己做的（capabilities/computerUse/heldInput.ts），驱动发版带上后换过去
+  'hold_inputs',
+  'mouse_move_relative'
 ] as const
 
 /** 这个名字是不是操作电脑的工具 */

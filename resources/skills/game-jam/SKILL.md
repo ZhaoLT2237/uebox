@@ -128,8 +128,10 @@ description: Coaches a player through a time-boxed Unreal game jam with UE Box f
 smoke test 只证明游戏能启动。主菜单、设置页、结束界面点不点得通，可以在打包版里
 直接看：`launch_app` 打开 exe，`get_window_state` 拿截图，按截图坐标用 `click`
 或 `run_steps` 去点。UE 画的界面读不到控件，只能按坐标；后台点没反应时加
-`delivery_mode: "foreground"`，窗口会切到前台，先告诉玩家。按住移动键、转视角
-这类操作目前做不了，那部分请玩家自己试玩。
+`delivery_mode: "foreground"`，窗口会切到前台，先告诉玩家。进了关卡，走路用
+`hold_inputs` 按住移动键（如 `keys: ["w"]`、`duration_ms: 1500`），转视角用
+`mouse_move_relative`；每做一步拿一次截图看角色到了哪。截图超时就先 `bring_to_front`：
+UE 程序在后台会停止响应。
 
 打包默认会 cook Content 下的所有地图。传 `maps`，填启动地图和游戏会跳转到的每张
 地图，这样 demo 和测试地图就不会进包。
