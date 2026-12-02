@@ -3575,6 +3575,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       namingRules: 'Naming Rules',
       about: 'About'
     },
+    menuSearchNoMatch: 'No matching settings',
     menuGroup: {
       app: 'App',
       ai: 'AI',

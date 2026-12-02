@@ -3476,6 +3476,7 @@ export default {
       namingRules: '命名规则',
       about: '关于'
     },
+    menuSearchNoMatch: '没有匹配的设置',
     menuGroup: {
       app: '应用',
       ai: 'AI',
