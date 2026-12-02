@@ -1977,6 +1977,8 @@ First work out why the install failed from the output above. If you can run comm
         searchPlaceholder: 'Search my projects',
         engineFilter: 'Filter by engine version',
         allEngineVersions: 'All versions',
+        sortByRecent: 'Sort by last opened',
+        sortByName: 'Sort by name',
         unknownEngineVersion: 'Unknown version',
         noVersionResults: 'No "{version}" projects',
         noVersionResultsInGroup: 'No {version} projects in "{group}"',
@@ -2732,8 +2734,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       onlyEditUserMessage: 'Can only edit user message',
       stopBeforeResendFailed: 'The previous run has not stopped yet — try resending in a moment',
       userMessageNotFound: 'Cannot find corresponding user message',
-      clearConfirmTitle: 'Clear this chat?',
-      clearConfirmContent: 'This cannot be undone. Clear all messages in this chat?',
       replyCompletedAt: 'Reply ended at {time}',
       replyInterrupted: 'Reply interrupted',
       newMessage: 'New Message',
@@ -2784,14 +2784,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     location: {
       jumpFailed: 'Failed to jump to folder',
       manualJump: 'Jump failed, please manually navigate to Asset Management page'
-    },
-    export: {
-      user: 'User',
-      assistant: 'Assistant',
-      tools: 'Tools',
-      changes: 'Changes',
-      failed: 'failed',
-      turn: 'Turn {n}'
     },
     pmDesk: {
       title: 'Awaiting your confirmation',
@@ -3119,15 +3111,10 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     },
     topNav: {
       more: 'More',
-      agentMode: 'Agent Mode',
-      clearChat: 'Clear chat',
-      exportImage: 'Export Image',
-      exportImageEmpty: 'This chat has no content to export',
-      exportImagePreparing: 'Exporting chat as image…',
-      exportImageSuccess: 'Chat image exported',
-      exportImageFailed: 'Failed to export chat image. Please try again.',
-      exportJSON: 'Export JSON',
-      exportMarkdown: 'Export Markdown'
+      context: 'Context',
+      compact: 'Compact context',
+      compacting: 'Compacting…',
+      agentMode: 'Agent Mode'
     },
     quickLogin: {
       login: 'Quick Login',
@@ -3448,7 +3435,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       types: {
         browserAction: 'Browse Web',
         destructive: 'Cannot be undone',
-        mutating: 'Modifies the project'
+        mutating: 'Modifies the project',
+        computer: 'Control computer'
       },
       // Falls back to the raw tool name when no copy exists for it
       destructive: 'About to run an irreversible operation: {action}',
@@ -3460,6 +3448,10 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         input: 'About to type the content below into "{label}"',
         interactUnknown: 'About to interact with the current page',
         generic: 'About to run a web action: {tool}'
+      },
+      computer: {
+        app: 'Allow control of "{label}"?',
+        sendTo: 'Control text and screenshots are sent to'
       },
       rejected: 'User rejected this operation',
       timeout: 'Confirmation timeout, operation cancelled'
@@ -4221,6 +4213,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         offline: 'Relay disconnected. Reconnecting',
         unauthorized: 'The relay rejected the key. Check that Box Plan is active',
         conflict: 'This host ID is used by another account',
+        hostLimit: 'This account has reached its limit of computers connected to the relay',
         quota: 'Relay traffic for this month is used up. LAN still works'
       },
       relayPlan: '{tier} · {used} / {limit} this month',
@@ -6452,10 +6445,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       confirmOk: 'Confirm',
       confirmCancel: 'Cancel'
     },
-    contextUsage: 'Context {used} / {total} ({percent}), auto-compacted when full',
-    contextTitle: 'Context window',
-    contextHint:
-      'Auto-compacts when full. You can also compact now: earlier turns become a summary, recent ones stay intact.',
     compactDone: 'Compacted: {before} → {after}',
     compactReason: {
       busy: 'This chat is busy. Please try compacting again shortly',

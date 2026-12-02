@@ -1938,6 +1938,8 @@ export default {
         searchPlaceholder: '搜索我的项目',
         engineFilter: '按引擎版本筛选',
         allEngineVersions: '全部版本',
+        sortByRecent: '按上次打开时间排序',
+        sortByName: '按名称排序',
         unknownEngineVersion: '版本未知',
         noVersionResults: '暂无「{version}」的项目',
         noVersionResultsInGroup: '「{group}」中没有 {version} 的项目',
@@ -2673,8 +2675,6 @@ export default {
       onlyEditUserMessage: '只能编辑用户消息',
       stopBeforeResendFailed: '上一轮仍在停止，请稍后重试',
       userMessageNotFound: '找不到对应的用户消息',
-      clearConfirmTitle: '确认清空对话',
-      clearConfirmContent: '此操作不可撤销，确定要清空当前对话的所有消息吗？',
       replyCompletedAt: '回复结束于 {time}',
       replyInterrupted: '回复已中断',
       newMessage: '有新消息',
@@ -2723,14 +2723,6 @@ export default {
     location: {
       jumpFailed: '跳转到文件夹失败',
       manualJump: '跳转失败，请手动打开资产管理'
-    },
-    export: {
-      user: '用户',
-      assistant: '助手',
-      tools: '工具',
-      changes: '改动',
-      failed: '未生效',
-      turn: '第 {n} 轮'
     },
     pmDesk: {
       title: '待你确认',
@@ -3052,15 +3044,10 @@ export default {
     },
     topNav: {
       more: '更多',
-      agentMode: '智能对话',
-      clearChat: '清空对话',
-      exportImage: '导出图片',
-      exportImageEmpty: '暂无可导出内容',
-      exportImagePreparing: '正在生成对话长图…',
-      exportImageSuccess: '对话长图已导出',
-      exportImageFailed: '对话长图导出失败，请重试',
-      exportJSON: '导出 JSON',
-      exportMarkdown: '导出 Markdown'
+      context: '上下文',
+      compact: '压缩上下文',
+      compacting: '正在压缩…',
+      agentMode: '智能对话'
     },
     quickLogin: {
       login: '快捷登录',
@@ -3372,7 +3359,8 @@ export default {
       types: {
         browserAction: '访问网页',
         destructive: '不可撤销',
-        mutating: '会改动项目'
+        mutating: '会改动项目',
+        computer: '操作电脑'
       },
       // 工具名查得到人话就用人话（`assistant.changes.tools.*` 那张表），
       // 查不到退回工具名 —— 新工具忘了配文案时退化，而不是坏掉
@@ -3385,6 +3373,10 @@ export default {
         input: '即将向网页中的「{label}」填入以下内容',
         interactUnknown: '即将操作当前网页',
         generic: '即将执行网页操作：{tool}'
+      },
+      computer: {
+        app: '允许操作「{label}」？',
+        sendTo: '控件文字和截图将发送至'
       },
       rejected: '用户已拒绝执行此操作',
       timeout: '确认请求超时，操作已取消'
@@ -4024,6 +4016,7 @@ export default {
         offline: '中转连接断开，正在重连',
         unauthorized: '中转不接受当前 Key，检查 Box Plan 是否有效',
         conflict: '这台主机的 ID 已被其他账号使用',
+        hostLimit: '该账号同时连接中转的电脑数已达上限',
         quota: '本月中转流量已用完，局域网不受影响'
       },
       relayPlan: '{tier} · 本月 {used} / {limit}',
@@ -6288,8 +6281,6 @@ export default {
       confirmOk: '确认',
       confirmCancel: '取消'
     },
-    contextUsage: '上下文 {used} / {total}（{percent}），超出后会自动压缩',
-    contextTitle: '上下文窗口',
     compactDone: '已压缩：{before} → {after}',
     compactReason: {
       busy: '当前对话正在处理中，请稍后再压缩',

@@ -700,7 +700,7 @@
     "warnings": 0
   },
   "src/renderer/src/views/Home/components/Project/ProjectSection.vue": {
-    "errors": 20,
+    "errors": 18,
     "warnings": 0
   },
   "src/renderer/src/views/Home/components/Project/RenameProjectModal.vue": {

@@ -14,9 +14,9 @@ describe('SideMenu surface', () => {
     )
   })
 
-  it('keeps the new-chat icon and label centered as one group', () => {
+  it('renders new-chat and search as plain sidebar rows, not filled blocks', () => {
     expect(source).toMatch(
-      /\.new-chat-btn\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s
+      /\.sidebar-action\s*\{[^}]*height:\s*var\(--sidebar-row-height\);[^}]*background:\s*transparent;/s
     )
   })
 })
