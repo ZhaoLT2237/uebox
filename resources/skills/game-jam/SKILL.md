@@ -125,6 +125,12 @@ description: Coaches a player through a time-boxed Unreal game jam with UE Box f
 4. `project_zip_build`，传英文的队名和游戏名；它会丢掉 `.pdb` 文件并报告
    大小。
 
+smoke test 只证明游戏能启动。主菜单、设置页、结束界面点不点得通，可以在打包版里
+直接看：`launch_app` 打开 exe，`get_window_state` 拿截图，按截图坐标用 `click`
+或 `run_steps` 去点。UE 画的界面读不到控件，只能按坐标；后台点没反应时加
+`delivery_mode: "foreground"`，窗口会切到前台，先告诉玩家。按住移动键、转视角
+这类操作目前做不了，那部分请玩家自己试玩。
+
 打包默认会 cook Content 下的所有地图。传 `maps`，填启动地图和游戏会跳转到的每张
 地图，这样 demo 和测试地图就不会进包。
 
