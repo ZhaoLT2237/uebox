@@ -175,7 +175,8 @@ import {
   stopEditorWatch,
   teamCarryOverBlock,
   withTeamScope,
-  registerAgentV3TeamIPC
+  registerAgentV3TeamIPC,
+  readGoalState
 } from './agentV3Team'
 import { registerAgentV3McpIPC } from './agentV3McpIpc'
 import { registerAgentV3SkillsIPC } from './agentV3SkillsIpc'
@@ -672,11 +673,7 @@ export function registerAgentV3IPC(): void {
   /** 输入框上方那行「当前目标」。这条会话没有目标给 null */
   ipcMain.handle('agent-v3:goal-state', async (_event, args: { sessionId?: string }) => {
     if (typeof args?.sessionId !== 'string' || !args.sessionId) return { success: true, goal: null }
-    const goal = (await loadExecutionOptions(args.sessionId).catch(() => undefined))?.goal
-    return {
-      success: true,
-      goal: goal ? { objective: goal.objective, settled: goal.settled } : null
-    }
+    return { success: true, goal: await readGoalState(args.sessionId) }
   })
 
   /**

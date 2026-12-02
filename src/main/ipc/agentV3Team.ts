@@ -172,6 +172,14 @@ const TEAM_LIVE_COALESCE_MS = 120
 export const liveTeams = new Map<string, TeamLive>()
 
 /** 任务板面板要的一整份。不是工作室的会话返回 null */
+/** 这条会话的目标（`/goal` 定下的）。没有目标回 null */
+export async function readGoalState(
+  sessionId: string
+): Promise<{ objective: string; settled: boolean } | null> {
+  const goal = (await loadExecutionOptions(sessionId).catch(() => undefined))?.goal
+  return goal ? { objective: goal.objective, settled: goal.settled } : null
+}
+
 export async function readTeamState(sessionId: string): Promise<TeamStateView | null> {
   // 外部团队（Claude Code 当大脑）没有盒子侧的对话，账在 external.json 里
   if (isExternalTeamId(sessionId)) return readExternalTeamState(sessionId)
