@@ -3451,7 +3451,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       },
       computer: {
         app: 'Allow control of "{label}"?',
-        sendTo: 'Control text and screenshots are sent to'
+        sendTo: 'Control text and screenshots are sent to: {recipient}'
       },
       rejected: 'User rejected this operation',
       timeout: 'Confirmation timeout, operation cancelled'
