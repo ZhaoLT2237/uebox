@@ -511,6 +511,26 @@ export async function runBlenderSetup(
   // 英文 `The official Blender Lab add-on requires Blender 5.1 or newer.`。
   // 界面那边的同一条规则本来就是带条件的，两层必须一致。
   const userPicked = Boolean(args.blenderPath?.trim())
+
+  // 用户手选的那个 Blender 绕过了下面的守卫，得单独问一次版本，
+  // 而且要先问：版本不够的话，先让用户去装 Python 只是白忙。
+  // 漏了这步，选了 4.5 的用户只会在三十秒后看到脚本那句英文，被截成一串
+  // PowerShell 堆栈，看不出是版本问题，只会反复点。
+  // 问不出版本（便携版启动失败、超时）就放行，交给脚本判 —— 不拿猜测挡人。
+  if (userPicked) {
+    const output = await (deps.probeVersion ?? probeVersionOutput)(blenderPath, ['--version'])
+    const version = output ? parseVersion(output, 'Blender') : undefined
+    if (version && !meetsVersion(version, MIN_BLENDER_VERSION)) {
+      const found = `${version.major}.${version.minor}`
+      const min = `${MIN_BLENDER_VERSION.major}.${MIN_BLENDER_VERSION.minor}`
+      return {
+        success: false,
+        message: `所选 Blender 版本为 ${found}，需要 ${min} 或更新版本。`,
+        error: `blender too old: ${found} < ${min} (${blenderPath})`
+      }
+    }
+  }
+
   const blocking = prerequisites.filter(
     (item) => !item.ok && !(item.id === 'blender' && userPicked)
   )
@@ -694,6 +714,8 @@ export interface BlenderSetupDeps {
     python: string,
     sourceArchive?: string
   ) => Promise<string>
+  /** 问可执行文件的版本输出。测试里不真起 Blender */
+  probeVersion?: (exe: string, args: string[]) => Promise<string | undefined>
 }
 
 /** 按平台挑安装脚本。两个脚本的参数形状不一样，这里是唯一分叉点 */

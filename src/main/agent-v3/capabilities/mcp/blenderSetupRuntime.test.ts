@@ -204,6 +204,31 @@ describe('一键安装的拒绝路径', () => {
     expect(fake.calls).toBe(0)
   })
 
+  // 手选的路径绕过了前置守卫。漏查版本时，选了 4.5 的用户只会在三十秒后
+  // 看到脚本那句英文被截成一串 PowerShell 堆栈，看不出是版本问题
+  it('手选的 Blender 版本太低时不跑脚本，并说出所选版本', async () => {
+    const exe = join(root, 'blender-4.5.exe')
+    writeFileSync(exe, '')
+    const fake = fakeInstaller()
+    const probeVersion = vi.fn(async () => 'Blender 4.5.17 LTS\n\tbuild date: 2026-11-01\n')
+    const result = await runBlenderSetup({ blenderPath: exe }, windows, { ...fake, probeVersion })
+    expect(result.success).toBe(false)
+    expect(result.message).toBe('所选 Blender 版本为 4.5，需要 5.1 或更新版本。')
+    expect(probeVersion).toHaveBeenCalledWith(exe, ['--version'])
+    expect(fake.calls).toBe(0)
+  })
+
+  // 便携版起不来、超时都问不出版本。那不等于版本太低，交给脚本判
+  it('手选的 Blender 问不出版本时不拦', async () => {
+    const exe = join(root, 'blender-unknown.exe')
+    writeFileSync(exe, '')
+    const result = await runBlenderSetup({ blenderPath: exe }, windows, {
+      ...fakeInstaller(),
+      probeVersion: async () => undefined
+    })
+    expect(result.message).not.toContain('所选 Blender 版本')
+  })
+
   /**
    * 重装是插件装坏之后唯一的修复路径，不能被「已经配过了」挡掉。
    *
