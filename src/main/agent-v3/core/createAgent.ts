@@ -331,7 +331,10 @@ export interface SessionContext {
    * 工程带了 hook、用户还没表过态时问一次信任。回 undefined 表示没能问到（窗口关了）。
    * 没有界面的场景（外部 MCP、无头跑）不给，工程 hook 就不跑
    */
-  confirmHookTrust?: (projectRoot: string, commands: readonly string[]) => Promise<boolean | undefined>
+  confirmHookTrust?: (
+    projectRoot: string,
+    commands: readonly string[]
+  ) => Promise<boolean | undefined>
   /** 子 agent 内部只跑一层，不再向下派生 —— 防止无限递归 */
   isSubAgent?: boolean
   /**
