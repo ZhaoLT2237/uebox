@@ -773,7 +773,7 @@ export default {
       visionMore: '主模型支持识图时无需配置；否则请选择视觉模型，两者都不支持时无法发送图片。',
       visionMissing: '图片请求会报错',
       summary: '轻量任务',
-      summaryDesc: '用于总结、起标题、判断意图等；未选择时使用主模型。',
+      summaryDesc: '用于总结、起标题、判断意图等；未选择时使用当前对话的模型或主模型。',
       embedding: '嵌入',
       embeddingDesc: '为知识库内容建立索引，供助手检索。',
       embeddingMore: '更换模型会自动重建索引；使用 Ollama 本地模型可避免云端费用。',

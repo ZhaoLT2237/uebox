@@ -31,6 +31,8 @@ interface ChatCompletionArgs {
   responseFormat?: ResponseFormatRequest
   /** 请模型别思考（关不掉的夹到最低档），见 piCompletion 的 `reasoning` */
   reasoning?: 'off'
+  /** 这一角色用户没单独选模型时用它，见 `ModelRequest.fallback` */
+  fallback?: { providerId: string; modelId: string }
 }
 
 interface ChatStreamArgs extends ChatCompletionArgs {
@@ -132,7 +134,8 @@ export function registerAiIPC(): void {
         role: args.role,
         level: args.level ?? 'low',
         agentType: args.callType,
-        hasImages: messagesHaveImages(raw)
+        hasImages: messagesHaveImages(raw),
+        ...(args.fallback ? { fallback: args.fallback } : {})
       })
 
       // 结构化输出按能力表发，被厂商拒了自动降一档重来（见 structuredOutput.ts）
@@ -190,7 +193,8 @@ export function registerAiIPC(): void {
         role: args.role,
         level: args.level ?? 'medium',
         agentType: args.callType,
-        hasImages: messagesHaveImages(raw)
+        hasImages: messagesHaveImages(raw),
+        ...(args.fallback ? { fallback: args.fallback } : {})
       })
 
       // 一旦有增量发给了渲染层就不能再重来 —— 用户会看到同一段话被接两遍，
