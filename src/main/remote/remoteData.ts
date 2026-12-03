@@ -185,7 +185,11 @@ function filesOf(value: unknown): { files?: RemoteChatFile[] } {
 }
 
 const IMAGE_FILE = /\.(png|jpe?g|webp|gif|bmp)$/i
-const ABSOLUTE = /^([A-Za-z]:[\\/]|\/)/
+/**
+ * 本机绝对路径。`//主机/共享`、`\\主机\共享` 不算：Windows 碰一下就会去连那台主机，
+ * 还可能带上本机登录凭据，而回复正文可能被网页内容带偏。
+ */
+const ABSOLUTE = /^([A-Za-z]:[\\/]|\/(?![\\/]))/
 
 function imagePath(value: unknown): string | null {
   return typeof value === 'string' && ABSOLUTE.test(value) && IMAGE_FILE.test(value) ? value : null
@@ -232,41 +236,79 @@ const IMAGE_IN_TEXT =
 /** 路径前一个字符得是空白或标点，别把 `assets/a.png` 截成 `/a.png` */
 const PATH_LEFT_BOUNDARY = /[\s("'`<（「【[:：=>,，]/
 
-function textImagePathsOf(text: string): string[] {
-  const paths: string[] = []
-  for (const match of text.matchAll(IMAGE_IN_TEXT)) {
-    const prev = match.index > 0 ? text[match.index - 1] : ''
-    if (prev && !PATH_LEFT_BOUNDARY.test(prev)) continue
-    let path = match[0]
-    const fileUrl = /^file:\/{2,}(.*)$/i.exec(path)
-    if (fileUrl) {
-      try {
-        path = decodeURIComponent(fileUrl[1])
-      } catch {
-        path = fileUrl[1]
-      }
-      // file:///C:/a.png → C:/a.png
-      if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1)
-    }
-    if (imagePath(path)) paths.push(path)
+/** `![图](地址)`、`[文字](地址)` 的地址；带空格的路径可以用尖括号包住 */
+const MARKDOWN_TARGET = /\]\(\s*(?:<([^<>\n]+)>|([^\s()<>]+))(?:\s+"[^"\n]*")?\s*\)/g
+/** 行内代码，路径里可以有空格（`H:/UE Project/a.png`） */
+const CODE_SPAN = /`([^`\n]+)`/g
+
+/**
+ * 正文里一处地址 → 本机图片路径：`file://` 去掉协议，链接地址和 file URL 做百分号解码。
+ * `file:///C:/a.png` → `C:/a.png`，`file:///tmp/a.png` → `/tmp/a.png`；`file://主机/…` 不认
+ */
+function localImagePathOf(raw: string, decode: boolean): string | null {
+  let path = raw.trim()
+  const fileUrl = /^file:\/\/(.*)$/i.exec(path)
+  if (fileUrl) {
+    if (!fileUrl[1].startsWith('/')) return null
+    path = /^\/[A-Za-z]:/.test(fileUrl[1]) ? fileUrl[1].slice(1) : fileUrl[1]
   }
-  return paths
+  if (decode || fileUrl) {
+    try {
+      path = decodeURIComponent(path)
+    } catch {
+      // 编码不完整就按原样认
+    }
+  }
+  return imagePath(path)
 }
 
-/** 一条回复里的图：先工具产出的，再正文里写到的；同一个文件只算一次 */
-function imagePathsOf(message: StoredMessage | undefined): string[] {
-  const seen = new Set<string>()
-  const paths: string[] = []
-  for (const path of [
-    ...mediaPathsOf(message?.agentProcess),
-    ...textImagePathsOf(textOf(message?.content))
-  ]) {
-    const key = path.replace(/\\/g, '/').toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    paths.push(path)
+function textImagePathsOf(text: string): string[] {
+  const found: { at: number; path: string }[] = []
+  // 链接地址和行内代码整段认，里面的部分不再按裸路径认一遍
+  const taken: [number, number][] = []
+  const inTaken = (at: number): boolean => taken.some(([from, to]) => at >= from && at < to)
+  for (const match of text.matchAll(MARKDOWN_TARGET)) {
+    taken.push([match.index, match.index + match[0].length])
+    const path = localImagePathOf(match[1] ?? match[2], true)
+    if (path) found.push({ at: match.index, path })
   }
-  return paths
+  for (const match of text.matchAll(CODE_SPAN)) {
+    if (inTaken(match.index)) continue
+    taken.push([match.index, match.index + match[0].length])
+    const path = localImagePathOf(match[1], false)
+    if (path) found.push({ at: match.index, path })
+  }
+  for (const match of text.matchAll(IMAGE_IN_TEXT)) {
+    if (inTaken(match.index)) continue
+    const prev = match.index > 0 ? text[match.index - 1] : ''
+    if (prev && !PATH_LEFT_BOUNDARY.test(prev)) continue
+    const path = localImagePathOf(match[0], false)
+    if (path) found.push({ at: match.index, path })
+  }
+  return found.sort((a, b) => a.at - b.at).map((item) => item.path)
+}
+
+/** 判断是不是同一个文件用的键：Windows 不分大小写、两种斜杠都算 */
+function pathKey(path: string): string {
+  return process.platform === 'win32' ? path.replace(/\\/g, '/').toLowerCase() : path
+}
+
+/**
+ * 一条回复里的图：先工具产出的，再正文里写到的；同一个文件只算一次。
+ * `produced`：工具真生成出来的，不用再查文件在不在
+ */
+function imagePathsOf(message: StoredMessage | undefined): { path: string; produced: boolean }[] {
+  const seen = new Set<string>()
+  const images: { path: string; produced: boolean }[] = []
+  const add = (path: string, produced: boolean): void => {
+    const key = pathKey(path)
+    if (seen.has(key)) return
+    seen.add(key)
+    images.push({ path, produced })
+  }
+  for (const path of mediaPathsOf(message?.agentProcess)) add(path, true)
+  for (const path of textImagePathsOf(textOf(message?.content))) add(path, false)
+  return images
 }
 
 async function readMessages(userData: string, chatId: string): Promise<unknown[] | null> {
@@ -391,8 +433,10 @@ export async function findChatMedia(
   if (!match) return null
   const messages = await readMessages(userData, chatId)
   const message = messages?.[Number(match[1])] as StoredMessage | undefined
-  const list = match[2] ? userImagesOf(message?.content) : imagePathsOf(message)
-  return list[Number(match[3])] ?? null
+  if (match[2]) return userImagesOf(message?.content)[Number(match[3])] ?? null
+  // 本机路径只从助手回复里取：用户消息里写的路径不是发给手机的图
+  if (message?.role !== 'assistant') return null
+  return imagePathsOf(message)[Number(match[3])]?.path ?? null
 }
 
 /** 一条对话的消息。对话不存在回 null */
@@ -437,12 +481,11 @@ async function mediaOf(
   message: StoredMessage | undefined,
   index: number
 ): Promise<{ media?: RemoteChatMedia[] }> {
-  const paths = imagePathsOf(message)
+  const images = imagePathsOf(message)
   // 工具产出的图是真生成出来的；正文里的路径可能只是提一嘴（「可以存到 D:/a.png」），要看文件在不在
-  const produced = mediaPathsOf(message?.agentProcess).length
   const exists = await Promise.all(
-    paths.map((path, k) =>
-      k < produced
+    images.map(({ path, produced }) =>
+      produced
         ? true
         : fs.stat(path).then(
             (stat) => stat.isFile(),
@@ -450,7 +493,7 @@ async function mediaOf(
           )
     )
   )
-  const media = paths
+  const media = images
     .map((_, k) => ({ id: `${index}.${k}`, kind: 'image' as const }))
     .filter((_, k) => exists[k])
   return media.length ? { media } : {}

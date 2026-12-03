@@ -4,6 +4,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
@@ -528,6 +529,44 @@ describe('RemoteServer', () => {
     // 1.0、1.1 是工具产出的；正文里 C:/shots/a.png 重复不算，D: 那张不存在跳过，截图是 1.3
     expect(detail.messages[1].media!.map((item) => item.id)).toEqual(['1.0', '1.1', '1.3'])
     expect(await (await get('/rc/chats/chat1/media/1.3', token)).text()).toBe(`jpeg:${shot}:360`)
+  })
+
+  it('正文路径带空格、百分号编码、file:// 都认；共享路径和用户消息里的路径不给', async () => {
+    const token = await pair('read')
+    mkdirSync(join(dir, 'UE Project'), { recursive: true })
+    const spaced = join(dir, 'UE Project', 'a.png')
+    const encoded = join(dir, 'UE Project', 'b.png')
+    const fileUrl = join(dir, 'UE Project', 'c.png')
+    for (const file of [spaced, encoded, fileUrl]) writeFileSync(file, 'png')
+    const chatFile = join(dir, 'chat-history', 'sessions', 'chat1.json')
+    const chat = JSON.parse(readFileSync(chatFile, 'utf8'))
+    chat.messages[0].content = '把 C:/shots/a.png 发我'
+    chat.messages[1].agentProcess = []
+    chat.messages[1].content = [
+      {
+        type: 'text',
+        text: [
+          `存在 \`${spaced}\``,
+          `![b](${encodeURI(encoded.replace(/\\/g, '/'))})`,
+          `![c](${pathToFileURL(fileUrl).href})`,
+          '![共享](//evil.example/share/x.png) 还有 `\\\\evil.example\\share\\y.png`'
+        ].join('\n')
+      }
+    ]
+    writeFileSync(chatFile, JSON.stringify(chat))
+
+    const detail = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { media?: { id: string }[] }[]
+    }
+    expect(detail.messages[1].media!.map((item) => item.id)).toEqual(['1.0', '1.1', '1.2'])
+    expect(await (await get('/rc/chats/chat1/media/1.1', token)).text()).toBe(
+      `jpeg:${encoded.replace(/\\/g, '/')}:360`
+    )
+    expect(await (await get('/rc/chats/chat1/media/1.2', token)).text()).toBe(
+      `jpeg:${fileUrl.replace(/\\/g, '/')}:360`
+    )
+    expect((await get('/rc/chats/chat1/media/1.3', token)).status).toBe(404)
+    expect((await get('/rc/chats/chat1/media/0.0', token)).status).toBe(404)
   })
 
   it('选项和设置经渲染层查；改设置、管理对话要可操作权限，参数不对直接 400', async () => {
