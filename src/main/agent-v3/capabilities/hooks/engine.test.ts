@@ -300,3 +300,111 @@ describe('PostToolUse / PostToolUseFailure', () => {
     ])
   })
 })
+
+describe('PreToolUse 的 affected_paths', () => {
+  it('有 hook 匹配才去算，算出来放进输入', async () => {
+    const affectedPaths = vi.fn(async () => ['D:/Game/Content/Maps/L.umap'])
+    const { engine, runs } = setup({ personal: pre(['a'], 'ue_save') }, {})
+    await engine.preToolUse({ ...call, affectedPaths })
+    expect(JSON.parse(runs[0].stdin).affected_paths).toEqual(['D:/Game/Content/Maps/L.umap'])
+
+    const unmatched = setup({ personal: pre(['a'], 'cpp_.*') }, {})
+    const lazy = vi.fn(async () => ['x'])
+    await unmatched.engine.preToolUse({ ...call, affectedPaths: lazy })
+    expect(lazy).not.toHaveBeenCalled()
+  })
+
+  it('算不出来就不带这个字段', async () => {
+    const { engine, runs } = setup({ personal: pre(['a']) }, {})
+    await engine.preToolUse({ ...call, affectedPaths: async () => undefined })
+    expect('affected_paths' in JSON.parse(runs[0].stdin)).toBe(false)
+  })
+})
+
+describe('会话类事件', () => {
+  const on = (event: string, command = 'a'): unknown => ({
+    hooks: { [event]: [{ hooks: [{ type: 'command', command }] }] }
+  })
+
+  it('UserPromptSubmit：纯文本输出当补话，退出码 2 拦下这条消息', async () => {
+    const context = setup(
+      { personal: on('UserPromptSubmit') },
+      { a: () => ({ stdout: '今天只改 Sandbox' }) }
+    )
+    expect(await context.engine.userPromptSubmit({ prompt: '改一下门' })).toEqual({
+      contexts: [{ label: 'a', text: '今天只改 Sandbox' }]
+    })
+    expect(JSON.parse(context.runs[0].stdin)).toMatchObject({
+      hook_event_name: 'UserPromptSubmit',
+      prompt: '改一下门'
+    })
+
+    const blocked = setup(
+      { personal: on('UserPromptSubmit') },
+      { a: () => ({ exitCode: 2, stderr: '别在消息里贴密钥' }) }
+    )
+    const outcome = await blocked.engine.userPromptSubmit({ prompt: 'sk-xxx' })
+    expect(outcome.blocked).toBe('别在消息里贴密钥')
+    expect(blocked.activities[0]).toMatchObject({ event: 'UserPromptSubmit', kind: 'deny' })
+  })
+
+  it('UserPromptSubmit：JSON 的 decision=block 也拦下', async () => {
+    const { engine } = setup(
+      { personal: on('UserPromptSubmit') },
+      { a: json({ decision: 'block', reason: '下班了' }) }
+    )
+    expect((await engine.userPromptSubmit({ prompt: 'x' })).blocked).toBe('下班了')
+  })
+
+  it('SessionStart：补话带回；退出码 2 只报给用户，不拦', async () => {
+    const ok = setup(
+      { personal: on('SessionStart') },
+      {
+        a: json({
+          hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: '用 UE 5.5' }
+        })
+      }
+    )
+    expect(await ok.engine.sessionStart({ project: { path: 'D:/Game' } })).toEqual([
+      { label: 'a', text: '用 UE 5.5' }
+    ])
+    expect(JSON.parse(ok.runs[0].stdin)).toMatchObject({
+      source: 'startup',
+      project: { path: 'D:/Game' }
+    })
+
+    const failed = setup(
+      { personal: on('SessionStart') },
+      { a: () => ({ exitCode: 2, stderr: '没连 VPN' }) }
+    )
+    expect(await failed.engine.sessionStart({})).toEqual([])
+    expect(failed.activities[0]).toMatchObject({ kind: 'error', detail: '没连 VPN' })
+  })
+
+  it('Stop：拦下就是要它接着干，stop_hook_active 原样交给脚本', async () => {
+    const { engine, runs, activities } = setup(
+      { personal: on('Stop') },
+      { a: json({ decision: 'block', reason: '还没编译' }) }
+    )
+    expect(await engine.stop({ stopHookActive: true, lastAssistantMessage: '做完了' })).toEqual({
+      continueReason: '还没编译'
+    })
+    expect(JSON.parse(runs[0].stdin)).toMatchObject({
+      stop_hook_active: true,
+      last_assistant_message: '做完了'
+    })
+    expect(activities[0].kind).toBe('continue')
+
+    const quiet = setup({ personal: on('Stop') }, {})
+    expect(await quiet.engine.stop({ stopHookActive: false, lastAssistantMessage: '' })).toEqual({})
+  })
+
+  it('Stop 的标准输出不是 JSON 算出错，不续跑', async () => {
+    const { engine, activities } = setup(
+      { personal: on('Stop') },
+      { a: () => ({ stdout: 'hello' }) }
+    )
+    expect(await engine.stop({ stopHookActive: false, lastAssistantMessage: '' })).toEqual({})
+    expect(activities[0].kind).toBe('error')
+  })
+})

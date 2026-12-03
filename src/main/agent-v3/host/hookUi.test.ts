@@ -32,3 +32,34 @@ describe('hookActivityNotice', () => {
     ).toBe('Hook p4_checkout blocked ue_save: P4 offline')
   })
 })
+
+describe('hookActivityNotice · 会话类事件', () => {
+  it('没有工具时说「这条消息」，Stop 说「要求继续」', () => {
+    expect(
+      hookActivityNotice({
+        event: 'UserPromptSubmit',
+        label: 'guard',
+        origin: 'personal',
+        kind: 'deny',
+        detail: '下班了'
+      }).message
+    ).toBe('Hook guard 拦下了 这条消息：下班了')
+    expect(
+      hookActivityNotice({
+        event: 'Stop',
+        label: 'ci',
+        origin: 'project',
+        kind: 'continue',
+        detail: '还没编译'
+      }).message
+    ).toBe('Hook ci 要求继续：还没编译')
+    expect(
+      hookActivityNotice({
+        event: 'SessionStart',
+        label: 'env',
+        origin: 'personal',
+        kind: 'context'
+      }).message
+    ).toBe('Hook env 补了一段说明')
+  })
+})

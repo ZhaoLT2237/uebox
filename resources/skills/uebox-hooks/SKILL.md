@@ -33,7 +33,8 @@ Hook 是用户自己的一条命令，盒子在固定时机替用户跑它。它
 }
 ```
 
-- 事件：`PreToolUse`（工具执行前）、`PostToolUse`（成功后）、`PostToolUseFailure`（执行了但失败后）。
+- 工具事件：`PreToolUse`（工具执行前）、`PostToolUse`（成功后）、`PostToolUseFailure`（执行了但失败后）。
+- 会话事件（不写 `matcher`）：`UserPromptSubmit`（用户每发一条消息、每次插话）、`SessionStart`（新会话第一条消息前）、`Stop`（一轮要结束时）。
 - `matcher`：工具名正则，**匹配整个名字**。`ue_save` 不会匹配 `ue_save_level`，要前缀就写 `ue_save.*`。不写或写 `*` 是全部工具。
 - `command`：交给系统 shell（Windows 是 cmd）。工程 hook 的工作目录是工程根，个人 hook 是 `%APPDATA%\unreal-box`。
 - `timeout`：秒，默认 60。
@@ -53,6 +54,9 @@ Hook 是用户自己的一条命令，盒子在固定时机替用户跑它。它
 | `tool_name`、`tool_input`、`tool_use_id` | 这次调用的工具、参数、编号 |
 | `tool_response` | `PostToolUse`：`{ "text": ..., "truncated": ... }` |
 | `error` | `PostToolUseFailure`：失败信息 |
+| `affected_paths` | `PreToolUse`：这次会写的磁盘文件。`ue_save` 由盒子问插件算出（只含 `/Game` 下的），`write_local_file` / `edit_local_file` 是它的 `path`；算不出来就没有这个字段 |
+| `prompt` | `UserPromptSubmit`：用户发的这条消息 |
+| `stop_hook_active`、`last_assistant_message` | `Stop`：上一次续跑是不是 Stop hook 要求的；你最后说的话 |
 | `assistant_text` | 发起这批调用的那条消息里你写的正文，没写为空串 |
 | `batch_id` | 同一条消息里的几次调用共用一个 |
 | `session_id`、`cwd`、`permission_mode` | 会话、工作目录、审批档位（`default` / `acceptEdits` / `bypassPermissions` / `plan`） |
@@ -74,6 +78,12 @@ Hook 是用户自己的一条命令，盒子在固定时机替用户跑它。它
 ```
 
 `permissionDecision`：`allow` 不弹确认，`deny` 拦下，`ask` 一定弹确认。`updatedInput` 替换**整个**参数对象，要带上所有字段。`Post*` 事件用 `"additionalContext": "..."` 补一句话给你。
+
+会话事件：
+
+- `UserPromptSubmit`：退出码 2 或 `{"decision": "block", "reason": "..."}` 拦下这条消息；打印纯文本或 `additionalContext` 就是补给你的话。
+- `SessionStart`：打印纯文本或 `additionalContext` 补话。退出码 2 拦不了什么，只显示给用户。
+- `Stop`：`{"decision": "block", "reason": "..."}` 不让这一轮结束，`reason` 交给你接着干。`stop_hook_active` 为 `true` 时说明已经续过一次，脚本要据此放行，否则会一直续下去。
 
 **日志写到标准错误**。标准输出只能是 JSON 或空，打了别的会被当成 hook 出错。
 
@@ -154,4 +164,4 @@ if seen["silent"] >= 5:
 
 ## Escalation
 
-hook 只能挂在上面三个事件上。用户要的是「每次发消息时」「每轮结束时」这类时机，告诉用户现在还不支持，先用最接近的工具事件代替，或者写成技能。
+hook 只能挂在上面六个事件上。用户要的时机不在其中（例如「每隔十分钟」），告诉用户 hook 做不到，换成定时任务或写成技能。

@@ -29,7 +29,8 @@ export interface HookActivity {
   event: HookEvent
   label: string
   origin: HookOrigin
-  kind: 'allow' | 'deny' | 'ask' | 'updated' | 'context' | 'error'
+  /** `continue`：Stop hook 不让这一轮结束 */
+  kind: 'allow' | 'deny' | 'ask' | 'updated' | 'context' | 'continue' | 'error'
   toolName?: string
   toolUseId?: string
   /** 给人看的一句：拦下的原因、补的话、出错的原因 */
@@ -64,6 +65,11 @@ export interface ToolHookCall {
   runId: string
   batchId: string
   assistantText: string
+  /**
+   * 这次调用会动到的磁盘文件。只在有 `PreToolUse` hook 匹配时才算（`ue_save` 要问插件），
+   * 算不出来回 undefined，输入里就不带这个字段
+   */
+  affectedPaths?: () => Promise<string[] | undefined>
   signal?: AbortSignal
 }
 
@@ -94,7 +100,15 @@ interface HookReading {
   updatedInput?: Record<string, unknown>
   /** 要补给 agent 的话 */
   context?: string
+  /**
+   * 退出码 2 或 `decision: "block"` 的原因。各事件意思不同：
+   * Pre 是拦下，UserPromptSubmit 是拦下这条消息，Stop 是不让结束，Post 是交给 agent 的话
+   */
+  block?: string
 }
+
+/** 标准输出可以是纯文本、纯文本当补话的事件（同 Claude Code） */
+const TEXT_CONTEXT_EVENTS: ReadonlySet<HookEvent> = new Set(['SessionStart', 'UserPromptSubmit'])
 
 /** 出错时的一句说明 */
 function failureOf(result: HookRunResult, hook: HookCommand): string | undefined {
@@ -128,12 +142,11 @@ function readResult(hook: HookCommand, event: HookEvent, result: HookRunResult):
   if (failure) return { hook, error: failure }
 
   if (result.exitCode === 2) {
-    const reason = result.stderr.trim() || `${hook.label} 拦下了这一步`
-    // Post 类事件里动作已经发生，退出码 2 只把原因交给 agent
-    return event === 'PreToolUse' ? { hook, decision: 'deny', reason } : { hook, context: reason }
+    return { hook, block: result.stderr.trim() || `hook ${hook.label} 拦下了这一步` }
   }
 
   const { json, text } = parseStdout(result.stdout)
+  if (text !== undefined && TEXT_CONTEXT_EVENTS.has(event)) return { hook, context: text }
   if (text !== undefined) {
     // 工具类事件的标准输出只认 JSON。脚本往标准输出打了日志，说清楚，不静默吞掉
     return {
@@ -178,12 +191,13 @@ function readResult(hook: HookCommand, event: HookEvent, result: HookRunResult):
     }
   }
 
-  // Post 类事件：顶层 decision=block 把 reason 交给 agent（Claude Code 同义）
-  if (event !== 'PreToolUse' && json.decision === 'block' && typeof json.reason === 'string') {
-    reading.context = [json.reason.trim(), context].filter(Boolean).join('\n')
-  } else if (context) {
-    reading.context = context
+  if (json.decision === 'block') {
+    reading.block =
+      typeof json.reason === 'string' && json.reason.trim()
+        ? json.reason.trim()
+        : `hook ${hook.label} 拦下了这一步`
   }
+  if (context) reading.context = context
   return reading
 }
 
@@ -192,6 +206,28 @@ export interface HookEngine {
   postToolUse: (
     call: ToolHookCall & { responseText: string; isError: boolean }
   ) => Promise<string[]>
+  /** 用户发消息、插话时。拦下就带原因；补话按 hook 分段 */
+  userPromptSubmit: (input: {
+    prompt: string
+    signal?: AbortSignal
+  }) => Promise<{ blocked?: string; contexts: HookContext[] }>
+  /** 新会话第一条消息发出前 */
+  sessionStart: (input: {
+    project?: { path: string; engineVersion?: string }
+    signal?: AbortSignal
+  }) => Promise<HookContext[]>
+  /** 一轮要结束时。要它接着干就回原因 */
+  stop: (input: {
+    stopHookActive: boolean
+    lastAssistantMessage: string
+    signal?: AbortSignal
+  }) => Promise<{ continueReason?: string }>
+}
+
+/** hook 补的一段话，标明来自哪个 hook */
+export interface HookContext {
+  label: string
+  text: string
 }
 
 /** 造一个会话（一个 agent 实例）用的 hook 引擎 */
@@ -243,14 +279,18 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
 
   async function runMatching(
     event: HookEvent,
-    toolName: string,
-    payload: Record<string, unknown>,
+    toolName: string | undefined,
+    build: Record<string, unknown> | (() => Promise<Record<string, unknown>>),
     signal?: AbortSignal
   ): Promise<HookReading[]> {
     const hooks = (await activeHooks()).filter(
-      ({ hook }) => hook.event === event && (!hook.matcher || hook.matcher.test(toolName))
+      ({ hook }) =>
+        hook.event === event &&
+        (!hook.matcher || toolName === undefined || hook.matcher.test(toolName))
     )
     if (!hooks.length) return []
+    // 有 hook 匹配才组装输入：`affected_paths` 这类字段要问插件，没人要就别问
+    const payload = typeof build === 'function' ? await build() : build
     const base = {
       session_id: deps.sessionId,
       hook_event_name: event,
@@ -293,6 +333,33 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
     }
   }
 
+  /** 会话类事件：出错照报，补话按 hook 收集，拦下的原因收集起来 */
+  function collect(
+    event: HookEvent,
+    readings: HookReading[]
+  ): { contexts: HookContext[]; blocks: Array<{ label: string; reason: string }> } {
+    const contexts: HookContext[] = []
+    const blocks: Array<{ label: string; reason: string }> = []
+    for (const reading of readings) {
+      const { hook } = reading
+      const base = { event, label: hook.label, origin: hook.origin }
+      if (reading.error) {
+        report({ ...base, kind: 'error', detail: reading.error })
+        if (hook.failClosed) {
+          blocks.push({ label: hook.label, reason: `hook ${hook.label} 出错：${reading.error}` })
+        }
+        continue
+      }
+      if (reading.block) blocks.push({ label: hook.label, reason: reading.block })
+      if (reading.context) {
+        const context = clip(reading.context, HOOK_CONTEXT_LIMIT)
+        contexts.push({ label: hook.label, text: context.text })
+        report({ ...base, kind: 'context', detail: clip(context.text, 300).text })
+      }
+    }
+    return { contexts, blocks }
+  }
+
   return {
     /**
      * 工具执行前。决定合并：有 `deny` 就拦；否则有 `ask` 就问；否则有 `allow` 就放。
@@ -302,7 +369,10 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
       const readings = await runMatching(
         'PreToolUse',
         call.toolName,
-        toolPayload(call),
+        async () => {
+          const paths = await call.affectedPaths?.().catch(() => undefined)
+          return { ...toolPayload(call), ...(paths ? { affected_paths: paths } : {}) }
+        },
         call.signal
       )
       if (!readings.length) return {}
@@ -326,9 +396,11 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
           if (hook.failClosed) denies.push(`hook ${hook.label} 出错，按配置拦下：${reading.error}`)
           continue
         }
-        if (reading.decision === 'deny') {
-          denies.push(reading.reason || `hook ${hook.label} 拦下了这一步`)
-          report({ ...base, kind: 'deny', ...(reading.reason ? { detail: reading.reason } : {}) })
+        // 退出码 2、老写法 `decision: "block"` 和 `permissionDecision: "deny"` 都是拦下
+        if (reading.decision === 'deny' || reading.block !== undefined) {
+          const reason = reading.reason || reading.block || `hook ${hook.label} 拦下了这一步`
+          denies.push(reason)
+          report({ ...base, kind: 'deny', detail: reason })
         } else if (reading.decision === 'ask') {
           asks.push(reading.reason || hook.label)
           report({ ...base, kind: 'ask', ...(reading.reason ? { detail: reading.reason } : {}) })
@@ -395,8 +467,10 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
           report({ ...base, kind: 'error', detail: reading.error })
           continue
         }
-        if (!reading.context) continue
-        const context = clip(reading.context, HOOK_CONTEXT_LIMIT)
+        // 动作已经发生，拦不回来：退出码 2 和 decision=block 的原因都只交给 agent
+        const said = [reading.block, reading.context].filter(Boolean).join('\n')
+        if (!said) continue
+        const context = clip(said, HOOK_CONTEXT_LIMIT)
         report({ ...base, kind: 'context', detail: clip(context.text, 300).text })
         // 标明来源：模型分得清这是宿主规则，不是用户改了要求
         notes.push(
@@ -404,6 +478,72 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
         )
       }
       return notes
+    },
+
+    async userPromptSubmit({ prompt, signal }) {
+      const readings = await runMatching('UserPromptSubmit', undefined, { prompt }, signal)
+      const { contexts, blocks } = collect('UserPromptSubmit', readings)
+      for (const block of blocks) {
+        report({
+          event: 'UserPromptSubmit',
+          label: block.label,
+          origin: readings.find((reading) => reading.hook.label === block.label)!.hook.origin,
+          kind: 'deny',
+          detail: block.reason
+        })
+      }
+      return blocks.length
+        ? { blocked: blocks.map((block) => block.reason).join('\n'), contexts }
+        : { contexts }
+    },
+
+    async sessionStart({ project, signal }) {
+      const readings = await runMatching(
+        'SessionStart',
+        undefined,
+        { source: 'startup', ...(project ? { project } : {}) },
+        signal
+      )
+      // 退出码 2 在这里拦不了什么（同 Claude Code）：原因只显示给用户
+      const { contexts, blocks } = collect('SessionStart', readings)
+      for (const block of blocks) {
+        report({
+          event: 'SessionStart',
+          label: block.label,
+          origin: readings.find((reading) => reading.hook.label === block.label)!.hook.origin,
+          kind: 'error',
+          detail: block.reason
+        })
+      }
+      return contexts
+    },
+
+    async stop({ stopHookActive, lastAssistantMessage, signal }) {
+      const readings = await runMatching(
+        'Stop',
+        undefined,
+        { stop_hook_active: stopHookActive, last_assistant_message: lastAssistantMessage },
+        signal
+      )
+      const { blocks } = collect('Stop', readings)
+      if (!blocks.length) return {}
+      for (const block of blocks) {
+        report({
+          event: 'Stop',
+          label: block.label,
+          origin: readings.find((reading) => reading.hook.label === block.label)!.hook.origin,
+          kind: 'continue',
+          detail: block.reason
+        })
+      }
+      return { continueReason: blocks.map((block) => block.reason).join('\n') }
     }
   }
+}
+
+/** 会话类事件补的话拼成一段，放进用户消息里。标明来源，模型分得清这不是用户的原话 */
+export function formatHookContexts(contexts: readonly HookContext[]): string {
+  return contexts
+    .map((context) => `<hook_context source="${context.label}">\n${context.text}\n</hook_context>`)
+    .join('\n\n')
 }

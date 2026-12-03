@@ -78,6 +78,8 @@ import {
   type HookPermissionMode
 } from '../capabilities/hooks/engine'
 import { runHookCommand } from '../capabilities/hooks/runner'
+import { affectedPathsFor, type AffectedPathDeps } from '../capabilities/hooks/affectedPaths'
+import { existsSync } from 'fs'
 import { hookTrustPath, resolveHookTrust } from '../capabilities/hooks/trust'
 import {
   applyUpdatedInput,
@@ -809,6 +811,34 @@ export interface CreatedAgent {
 /** 所有会话共用一份：按修改时间缓存，用户改了 hooks.json 下一步就生效 */
 const readHookConfig = createHookConfigReader()
 
+/**
+ * `affected_paths` 要问插件「现在有哪些脏包」（`ue_save` 默认存的就是它们）。
+ * 懒加载 services：这个模块被工具注册表的测试间接引到，静态引会把原生模块拉进 worker
+ * （AGENTS.md「已知陷阱」）
+ */
+function affectedPathDeps(ctx: SessionContext): AffectedPathDeps {
+  return {
+    projectRoot: () => projectRootOf((ctx.sessionProject ?? ctx.project)?.path),
+    exists: (path) => existsSync(path),
+    dirtyPackages: async () => {
+      try {
+        const { serviceManager } = await import('../../services')
+        const ws = serviceManager.getWebSocketService()
+        if (ws.getConnectionCount() === 0) return undefined
+        const response = await ws.callRequest<{
+          ok: boolean
+          touched?: Array<{ package: string; is_level: boolean }>
+          other?: Array<{ package: string; is_level: boolean }>
+        }>('editor.get_dirty', {}, getTargetConnectionId(), 30000)
+        if (!response?.ok) return undefined
+        return { touched: response.touched ?? [], other: response.other ?? [] }
+      } catch {
+        return undefined
+      }
+    }
+  }
+}
+
 /** 盒子的审批档位 → Claude Code 的 `permission_mode` 名 */
 function hookPermissionMode(ctx: SessionContext): HookPermissionMode {
   if (ctx.mode === 'ask' || ctx.isReadOnly?.()) return 'plan'
@@ -823,7 +853,7 @@ function hookPermissionMode(ctx: SessionContext): HookPermissionMode {
  * 两种不跑：外部 MCP 客户端（它有自己的 hook），目标模式和工作室的审计员
  * （只读、没有审批通道，复核也不是用户发起的动作，不该触发签出、编译）。
  */
-function createSessionHooks(ctx: SessionContext): HookEngine | undefined {
+export function createSessionHooks(ctx: SessionContext): HookEngine | undefined {
   if (ctx.externalClient || ctx.auditorJudges?.length) return undefined
   let userDataDir: string | undefined
   try {
@@ -1298,7 +1328,15 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
        */
       let opinion: { decision: 'allow' | 'ask'; reason?: string } | undefined
       if (hooks) {
-        const pre = await hooks.preToolUse(hookCall(hookCtx, signal))
+        const affectedPaths = affectedPathsFor(
+          hookCtx.toolCall.name,
+          hookCtx.args,
+          affectedPathDeps(ctx)
+        )
+        const pre = await hooks.preToolUse({
+          ...hookCall(hookCtx, signal),
+          ...(affectedPaths ? { affectedPaths } : {})
+        })
         if (pre.decision === 'deny') {
           loopBreaker.blocked(hookCtx)
           return blocked(pre.reason ?? 'hook 拦下了这一步')

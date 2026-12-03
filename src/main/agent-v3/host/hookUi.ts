@@ -23,7 +23,8 @@ export function hookActivityNotice(
   uiLanguage?: string
 ): { message: string; level: 'info' | 'warning' } {
   const en = languageOf(uiLanguage) === 'en'
-  const tool = activity.toolName ?? ''
+  // 会话类事件没有工具：拦下的是这条消息，补的话是给这一轮的
+  const tool = activity.toolName ?? (en ? 'this message' : '这条消息')
   const detail = activity.detail ? (en ? `: ${activity.detail}` : `：${activity.detail}`) : ''
   const who = `Hook ${activity.label}`
   const text = {
@@ -35,9 +36,14 @@ export function hookActivityNotice(
     updated: en
       ? `${who} changed the arguments of ${tool}${detail}`
       : `${who} 改了 ${tool} 的参数${detail}`,
-    context: en
-      ? `${who} added a note after ${tool}${detail}`
-      : `${who} 在 ${tool} 之后补了一句${detail}`,
+    context: activity.toolName
+      ? en
+        ? `${who} added a note after ${tool}${detail}`
+        : `${who} 在 ${tool} 之后补了一句${detail}`
+      : en
+        ? `${who} added a note${detail}`
+        : `${who} 补了一段说明${detail}`,
+    continue: en ? `${who} asked to keep going${detail}` : `${who} 要求继续${detail}`,
     error: en ? `${who} failed${detail}` : `${who} 出错${detail}`
   }[activity.kind]
   return {
