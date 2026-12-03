@@ -3252,6 +3252,7 @@ const api = {
       assetCrossVaultSearch: boolean
       assetReadonlyLock: boolean
       agentBrowserAllowLocalNetwork: boolean
+      agentComputerUseEnabled: boolean
     }> => ipcRenderer.invoke('app-settings:get'),
     /**
      * 更新应用设置
@@ -3276,6 +3277,7 @@ const api = {
       assetCrossVaultSearch?: boolean
       assetReadonlyLock?: boolean
       agentBrowserAllowLocalNetwork?: boolean
+      agentComputerUseEnabled?: boolean
     }): Promise<{ success: boolean }> => ipcRenderer.invoke('app-settings:set', settings),
     /**
      * 设置开机自启

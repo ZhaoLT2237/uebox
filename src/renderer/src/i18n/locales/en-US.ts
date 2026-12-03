@@ -3659,6 +3659,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       browserAllowLocalNetwork: 'Allow browser access to local network',
       browserAllowLocalNetworkDesc:
         'Lets the Agent browser open this computer and local network addresses (such as localhost or 192.168.x.x), for example a local dev server. Links on web pages can reach these addresses too.',
+      computerUse: 'Allow computer use',
+      computerUseDesc: 'Let the AI see and operate windows of other programs on this computer.',
       alwaysAllowedTools: 'Always allowed operations',
       alwaysAllowedToolsDesc:
         'These operations no longer ask for confirmation in any chat. Read-only chats are not affected.',
