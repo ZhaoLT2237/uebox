@@ -88,6 +88,11 @@ export interface LoopBreakerDeps {
 export interface LoopBreaker {
   before: (ctx: BeforeToolCallContext) => BeforeToolCallResult | undefined
   after: (ctx: AfterToolCallContext) => void
+  /**
+   * 这次调用在执行前被拦下了（hook 拒绝）。pi 不会为它调 `afterToolCall`，
+   * 所以在拦下的地方当场记一次失败：同一组参数被拦到上限，熔断接手，模型就不会一直撞同一条规则
+   */
+  blocked: (ctx: BeforeToolCallContext) => void
 }
 
 /**
@@ -137,6 +142,11 @@ export function createLoopBreaker(
           '不要再用这组参数重试。请改用不同的参数、换一个工具，' +
           '或者直接告诉用户卡在哪里、需要什么信息才能继续。'
       }
+    },
+
+    blocked(ctx) {
+      const key = callKey(ctx.toolCall.name, ctx.args)
+      failures.set(key, (failures.get(key) ?? 0) + 1)
     },
 
     after(ctx) {

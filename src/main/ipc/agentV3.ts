@@ -328,7 +328,8 @@ function attachGoalLoop(
   tools: Array<{ name: string; unrealBox: ToolMeta }>,
   options: SessionExecutionOptions,
   emit: (channel: string, payload: unknown) => void,
-  maxRounds: number
+  maxRounds: number,
+  wasBlocked: (toolCallId: string) => boolean
 ): ReturnType<typeof createGoalLoop> | undefined {
   const goal = options.goal
   if (!goal || goal.settled) return undefined
@@ -358,6 +359,7 @@ function attachGoalLoop(
     // dry_run 预演不算这一轮改过东西
     isReadOnlyCall: (toolName, args) =>
       effectiveRisk(tools.find((tool) => tool.name === toolName)?.unrealBox, args) === 'safe',
+    wasBlocked,
     runAudit: async (input) => {
       try {
         const result = await runSubAgent(ctx, {
@@ -1202,7 +1204,8 @@ export function registerAgentV3IPC(): void {
       }
       await prepareTeam(ctx, options, emit)
       run.controller.signal.throwIfAborted()
-      const { agent, selection, tools, allTools, runtime } = await createUnrealAgent(ctx)
+      const { agent, selection, tools, allTools, runtime, wasBlocked } =
+        await createUnrealAgent(ctx)
       run.agent = agent
       run.selection = selection
       run.controller.signal.throwIfAborted()
@@ -1270,7 +1273,7 @@ export function registerAgentV3IPC(): void {
        * 都没有。模型中途把工程打开、拿到引擎工具、开始改蓝图和关卡之后，
        * 按 `tools` 记的话那些改动一条都不入账 —— 审计员会对着一张空台账签字。
        */
-      attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds())
+      attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds(), wasBlocked)
       attachTeamGate(agent, ctx, options, allTools, emit)
       attachEditorWatch(agent, ctx, run, emit)
 
@@ -1632,7 +1635,7 @@ export function registerAgentV3IPC(): void {
       run.controller.signal.throwIfAborted()
       // 续跑照样是工作室：团队、任务板、队员的记忆都在盘上，接着用
       await prepareTeam(ctx, options, emit)
-      const { agent, selection, allTools, runtime } = await createUnrealAgent(ctx)
+      const { agent, selection, allTools, runtime, wasBlocked } = await createUnrealAgent(ctx)
       run.agent = agent
       run.selection = selection
       run.controller.signal.throwIfAborted()
@@ -1687,7 +1690,15 @@ export function registerAgentV3IPC(): void {
       })
       // 同 execute：改动台账要看**全量**工具名，不能只看这一轮开局那份 ——
       // 续跑里模型照样可能中途把工程打开、拿到引擎工具再开始改东西
-      const goalLoop = attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds())
+      const goalLoop = attachGoalLoop(
+        agent,
+        ctx,
+        allTools,
+        options,
+        emit,
+        await goalMaxRounds(),
+        wasBlocked
+      )
       attachTeamGate(agent, ctx, options, allTools, emit)
       attachEditorWatch(agent, ctx, run, emit)
       if (goalLoop) {

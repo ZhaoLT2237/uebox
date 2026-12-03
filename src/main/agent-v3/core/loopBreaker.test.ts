@@ -210,3 +210,17 @@ describe('createLoopBreaker —— 世界变了就清账', () => {
     expect(VOLATILE_TOOLS.has('run_shell_command')).toBe(true)
   })
 })
+
+describe('被 hook 拦下的调用', () => {
+  it('pi 不为它调 afterToolCall，拦下时当场记失败，拦到上限熔断接手', () => {
+    const b = createLoopBreaker()
+    const ctx = { toolCall: { name: 'ue_save' }, args: { scope: 'all' } }
+    for (let i = 0; i < MAX_IDENTICAL_FAILURES; i++) {
+      expect(before(b, 'ue_save', ctx.args)).toBeUndefined()
+      b.blocked(ctx as unknown as Parameters<typeof b.blocked>[0])
+    }
+    expect(before(b, 'ue_save', ctx.args)?.block).toBe(true)
+    // 换了参数就是另一回事
+    expect(before(b, 'ue_save', { scope: 'touched' })).toBeUndefined()
+  })
+})
