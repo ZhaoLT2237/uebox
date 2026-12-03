@@ -73,11 +73,12 @@ import { createLoopBreaker } from './loopBreaker'
 import { createHookConfigReader, projectRootOf } from '../capabilities/hooks/config'
 import {
   createHookEngine,
+  type HookActivity,
   type HookEngine,
   type HookPermissionMode
 } from '../capabilities/hooks/engine'
 import { runHookCommand } from '../capabilities/hooks/runner'
-import { hookTrustPath, readHookTrust } from '../capabilities/hooks/trust'
+import { hookTrustPath, resolveHookTrust } from '../capabilities/hooks/trust'
 import {
   applyUpdatedInput,
   createToolHookCalls,
@@ -322,6 +323,13 @@ export interface SessionContext {
   /** 上下文用量 / 压缩状态回调，转成 IPC 事件给界面 */
   onUsage?: (info: { tokens: number; contextWindow: number }) => void
   onCompacting?: (info: { tokensBefore: number }) => void
+  /** hook 批准、拦下、改参数、补话、出错时各报一次，宿主画成时间线上的一行 */
+  onHookActivity?: (activity: HookActivity) => void
+  /**
+   * 工程带了 hook、用户还没表过态时问一次信任。回 undefined 表示没能问到（窗口关了）。
+   * 没有界面的场景（外部 MCP、无头跑）不给，工程 hook 就不跑
+   */
+  confirmHookTrust?: (projectRoot: string, commands: readonly string[]) => Promise<boolean | undefined>
   /** 子 agent 内部只跑一层，不再向下派生 —— 防止无限递归 */
   isSubAgent?: boolean
   /**
@@ -829,7 +837,13 @@ function createSessionHooks(ctx: SessionContext): HookEngine | undefined {
     sessionId: ctx.sessionId,
     userDataDir: home,
     projectRoot: () => projectRootOf((ctx.sessionProject ?? ctx.project)?.path),
-    trust: (root) => readHookTrust(hookTrustPath(home), root),
+    trust: (root, hooks) =>
+      resolveHookTrust(
+        hookTrustPath(home),
+        root,
+        hooks.map((hook) => hook.command),
+        ctx.confirmHookTrust
+      ),
     permissionMode: () => hookPermissionMode(ctx),
     ...(ctx.isSubAgent
       ? {
@@ -840,13 +854,14 @@ function createSessionHooks(ctx: SessionContext): HookEngine | undefined {
       : {}),
     readConfig: readHookConfig,
     run: runHookCommand,
-    // 时间线上的 Hook 行在第二期接上（设计稿第 10 节），这之前先进日志
-    onActivity: (activity) =>
+    onActivity: (activity) => {
       console.log(
         `[Hooks] ${ctx.sessionId} ${activity.event} ${activity.label} ${activity.kind}` +
           (activity.toolName ? ` ${activity.toolName}` : '') +
           (activity.detail ? `：${activity.detail}` : '')
       )
+      ctx.onHookActivity?.(activity)
+    }
   })
 }
 

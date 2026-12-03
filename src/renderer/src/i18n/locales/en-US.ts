@@ -3666,6 +3666,16 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         'These operations no longer ask for confirmation in any chat. Read-only chats are not affected.',
       alwaysAllowedRemove: 'Remove',
       alwaysAllowedRemoveLabel: 'Stop always allowing "{name}"',
+      hooks: {
+        title: 'Hooks',
+        openPersonal: 'Open personal config',
+        openFailed: 'Could not open: {error}',
+        projects: 'Projects',
+        trusted: 'Trusted',
+        denied: 'Not trusted',
+        forget: 'Reset',
+        forgetLabel: 'Reset the choice for "{name}"'
+      },
       goalMaxRounds: 'Goal mode round limit',
       goalMaxRoundsDesc:
         'With /goal, a failed review sends the work back for another round. After this many rounds it stops and hands back to you. Each round adds a review that may compile Blueprints or run PIE. Applies from your next message. 1–50.',
@@ -9380,6 +9390,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     'image-generation': 'Image Generation',
     'knowledge-base-and-projects': 'Knowledge Base & Projects',
     'local-files': 'Local Files',
+    'uebox-hooks': 'Hooks',
     'sound-effects': 'Sound Effects',
     'task-to-video': 'Task Video',
     'ue-actor-placement': 'Actor Placement',
@@ -9412,6 +9423,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     'knowledge-base-and-projects':
       'Manage knowledge base sources, the project library and templates, and import assets into projects',
     'local-files': 'Read and write local files, search contents and run programs',
+    'uebox-hooks': 'Write hooks that run before or after tool calls',
     'sound-effects': 'Create UE-ready WAV sound effects',
     'task-to-video': 'Turn the current task and results into an editable tutorial or promo video',
     'ue-actor-placement': 'Place, query, move, modify and delete actors in the open level',

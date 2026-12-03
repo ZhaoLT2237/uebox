@@ -42,8 +42,11 @@ export interface HookEngineDeps {
   userDataDir: string
   /** 当前工程根。一轮里可能切工程，所以每次现取 */
   projectRoot: () => string | undefined
-  /** 这个工程的 hook 信任了没有。没问过是 undefined */
-  trust: (projectRoot: string) => Promise<HookTrust>
+  /**
+   * 这个工程的 hook 信任了没有。还没表过态时由宿主决定问不问（给它看要跑的命令）；
+   * 问不了就回 undefined，工程 hook 不跑
+   */
+  trust: (projectRoot: string, hooks: readonly HookCommand[]) => Promise<HookTrust>
   permissionMode: () => HookPermissionMode
   /** 子任务、队员才有 */
   agent?: { id: string; type: 'task' | 'teammate' }
@@ -206,12 +209,12 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
     if (root) {
       const project = await deps.readConfig(projectHooksPath(root), 'project')
       if (project.hooks.length) {
-        const trust = await deps.trust(root)
+        const trust = await deps.trust(root, project.hooks)
         if (trust === 'trusted') {
           list.push(...project.hooks.map((hook) => ({ hook, cwd: root })))
           reportConfigErrors(project.errors)
         } else if (trust === undefined && !warnedUntrusted.has(root)) {
-          // 还没问过。弹窗在第二期接上，这之前只记一笔，不跑
+          // 没人能问（没有界面的场景）：不跑，记一笔
           warnedUntrusted.add(root)
           console.log(`[Hooks] 工程 ${root} 带了 ${project.hooks.length} 个 hook，尚未信任，不运行`)
         }

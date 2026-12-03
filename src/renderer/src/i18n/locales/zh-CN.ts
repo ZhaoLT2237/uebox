@@ -3562,6 +3562,16 @@ export default {
       alwaysAllowedToolsDesc: '以下操作在所有对话中均不再请求确认。只读对话不受影响。',
       alwaysAllowedRemove: '移除',
       alwaysAllowedRemoveLabel: '移除「{name}」的始终允许',
+      hooks: {
+        title: 'Hook',
+        openPersonal: '打开个人配置',
+        openFailed: '打开失败：{error}',
+        projects: '项目',
+        trusted: '已信任',
+        denied: '不信任',
+        forget: '撤销',
+        forgetLabel: '撤销对「{name}」的设置'
+      },
       goalMaxRounds: '目标模式最大轮数',
       goalMaxRoundsDesc:
         '使用 /goal 时，复核未通过则继续修改，达到此轮数仍未完成则停止并交由用户处理。每轮额外进行一次复核，可能编译蓝图、运行 PIE。下一条消息起生效，范围 1–50。',
@@ -9151,6 +9161,7 @@ export default {
     'image-generation': '图片生成',
     'knowledge-base-and-projects': '知识库与项目库',
     'local-files': '本机文件',
+    'uebox-hooks': 'Hook',
     'sound-effects': '音效生成',
     'task-to-video': '任务做成视频',
     'ue-actor-placement': 'Actor 摆放',
@@ -9182,6 +9193,7 @@ export default {
     'image-generation': '按要求生成或修改图片',
     'knowledge-base-and-projects': '管理知识库来源、项目库与模板项目，向项目导入资产',
     'local-files': '读写本机文件、搜索内容、运行程序',
+    'uebox-hooks': '编写在工具调用前后自动运行的 hook',
     'sound-effects': '生成可直接导入 UE 的 WAV 游戏音效',
     'task-to-video': '把当前任务与结果做成可编辑的教程或宣传视频',
     'ue-actor-placement': '在当前关卡中放置、查询、移动、修改和删除 Actor',

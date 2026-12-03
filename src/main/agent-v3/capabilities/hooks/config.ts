@@ -39,6 +39,8 @@ export interface HookCommand {
   event: HookEvent
   /** 已锚定的工具名正则；没写或写 `*` 表示全部 */
   matcher?: RegExp
+  /** 用户写的 matcher 原文，设置页照原样显示 */
+  matcherSource?: string
   command: string
   timeoutMs: number
   /** hook 自己出错（崩、超时、起不来）时是否拦下这一步 */
@@ -135,7 +137,7 @@ export function parseHooksConfig(text: string, origin: HookOrigin, path: string)
         const seconds = typeof entry.timeout === 'number' && entry.timeout > 0 ? entry.timeout : 0
         hooks.push({
           event: event as HookEvent,
-          ...(matcher ? { matcher } : {}),
+          ...(matcher ? { matcher, matcherSource: source } : {}),
           command,
           timeoutMs: seconds ? Math.round(seconds * 1000) : DEFAULT_HOOK_TIMEOUT_MS,
           failClosed: entry.failClosed === true,

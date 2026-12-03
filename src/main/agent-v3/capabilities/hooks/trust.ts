@@ -43,6 +43,53 @@ export async function readHookTrust(path: string, projectRoot: string): Promise<
   return value === 'trusted' || value === 'denied' ? value : undefined
 }
 
+/**
+ * 同一个工程同时只问一次。并行工具调用一批十几个都会走到这里，
+ * 不合并的话用户会被同一个问题连弹十几次
+ */
+const pending = new Map<string, Promise<HookTrust>>()
+
+/**
+ * 这个工程的 hook 能不能跑：表过态就照记录；没表过态且能问，就问一次并记下来。
+ *
+ * @param confirm 问用户。回 undefined 表示没能问到（窗口关了），不记，下次再问
+ */
+export async function resolveHookTrust(
+  path: string,
+  projectRoot: string,
+  commands: readonly string[],
+  confirm?: (projectRoot: string, commands: readonly string[]) => Promise<boolean | undefined>
+): Promise<HookTrust> {
+  const recorded = await readHookTrust(path, projectRoot)
+  if (recorded || !confirm) return recorded
+  const key = keyOf(projectRoot)
+  const existing = pending.get(key)
+  if (existing) return existing
+  const asking = (async (): Promise<HookTrust> => {
+    const answer = await confirm(projectRoot, commands)
+    if (answer === undefined) return undefined
+    const value = answer ? 'trusted' : 'denied'
+    await writeHookTrust(path, projectRoot, value).catch(() => undefined)
+    return value
+  })()
+  pending.set(key, asking)
+  try {
+    return await asking
+  } finally {
+    pending.delete(key)
+  }
+}
+
+/** 表过态的全部工程，设置页列出来，让用户能撤销 */
+export async function listHookTrust(
+  path: string
+): Promise<Array<{ projectRoot: string; trust: 'trusted' | 'denied' }>> {
+  const { projects } = await readTrustFile(path)
+  return Object.entries(projects)
+    .filter(([, value]) => value === 'trusted' || value === 'denied')
+    .map(([projectRoot, trust]) => ({ projectRoot, trust }))
+}
+
 export async function writeHookTrust(
   path: string,
   projectRoot: string,

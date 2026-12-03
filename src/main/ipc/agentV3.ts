@@ -120,6 +120,7 @@ import {
 import { currentTurnHasImages } from '../agent-v3/core/visionRouting'
 import { compactMessages, measureCompaction } from '../agent-v3/core/compaction'
 import { createApprovalRequester, resendPendingApprovals } from '../agent-v3/host/approvalChannel'
+import { createHookTrustConfirmer, hookActivityNotice } from '../agent-v3/host/hookUi'
 import { createQuestionRequester, resendPendingQuestions } from '../agent-v3/host/questionChannel'
 import {
   invalidateProviderCache,
@@ -319,6 +320,25 @@ function alwaysAllowedFor(sessionId: string): Set<string> {
   const created = new Set<string>()
   sessionAlwaysAllowed.set(sessionId, created)
   return created
+}
+
+/**
+ * hook 的两处露面，execute / continue 共用：时间线上的一行（走 `agent-v3:notice`，
+ * 随对话记录落盘），工程 hook 第一次要跑时的信任确认
+ */
+function hookUiContext(
+  sender: WebContents,
+  sessionId: string,
+  emit: (channel: string, payload: unknown) => void
+): Pick<SessionContext, 'onHookActivity' | 'confirmHookTrust'> {
+  return {
+    onHookActivity: (activity) =>
+      emit('agent-v3:notice', {
+        sessionId,
+        ...hookActivityNotice(activity, currentMainLanguage())
+      }),
+    confirmHookTrust: createHookTrustConfirmer(sender, currentMainLanguage())
+  }
 }
 
 /** execute / continue 共用装配，复核状态与任务一起恢复。 */
@@ -1058,6 +1078,7 @@ export function registerAgentV3IPC(): void {
         ...(args.notebook ? { notebook: args.notebook } : {}),
         requestApproval: createApprovalRequester(sender),
         requestQuestion: createQuestionRequester(sender),
+        ...hookUiContext(sender, sessionId, emit),
         // 语音派的活才给 voice_report：用户在界面上打字跑的没人在听，给了模型只会白调。
         // 任务表在 execute 之前就登记了（见 ipc/realtimeVoice.ts 的派发顺序），所以这里查得到
         ...(isVoiceTaskSession(sessionId)
@@ -1624,6 +1645,7 @@ export function registerAgentV3IPC(): void {
       },
       requestApproval: createApprovalRequester(sender),
       requestQuestion: createQuestionRequester(sender),
+      ...hookUiContext(sender, sessionId, emit),
       ...(isVoiceTaskSession(sessionId)
         ? { onVoiceReport: (report) => notifyAgentRun({ type: 'report', sessionId, ...report }) }
         : {}),
