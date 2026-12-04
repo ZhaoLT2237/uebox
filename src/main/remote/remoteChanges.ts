@@ -9,7 +9,7 @@
 import {
   fileDiff,
   mergeFileChanges,
-  readFileChange,
+  fileChangesInResult,
   type FileChange
 } from '../../shared/fileChange'
 
@@ -57,8 +57,7 @@ export function fileChangesOf(process: unknown): FileChange[] {
         continue
       }
     }
-    const change = readFileChange((result as { fileChange?: unknown } | null)?.fileChange)
-    if (change) changes.push(change)
+    changes.push(...fileChangesInResult(result))
   }
   return mergeFileChanges(changes)
 }

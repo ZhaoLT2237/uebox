@@ -309,6 +309,10 @@ export function createShellTool(): UnrealAgentTool<never> {
       '【先用专用工具】列目录用 list_local_dir，找文件用 find_local_files，' +
       '搜内容用 grep_local_files，读文件用 read_local_file。' +
       '它们更快，没有 shell 的机器上也能用。\n' +
+      // 真机记录里模型常用 `cat > x.py << EOF` 写脚本和代码。命令行没有改前改后的快照，
+      // 这样写的文件进不了「本轮改动」，用户看不到改了哪些文件
+      '【写文件不用这个】新建或覆盖文件用 write_local_file，改文件用 edit_local_file，' +
+      '不要用 cat >、heredoc、echo 重定向、Set-Content 写文件 —— 那样写的文件不会出现在用户的改动清单里。\n' +
       '【建工程不用这个】新建虚幻工程一律走 project_manage 的 create_project，' +
       '不要自己拷引擎的 Templates 目录 —— 拷出来的工程不会进用户的「我的项目」，' +
       '依赖共享内容包的模板还会一打开就是丢失引用。\n' +

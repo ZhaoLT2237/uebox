@@ -118,6 +118,45 @@ describe('changeSummary', () => {
     expect(isReversibleTool('blueprint_apply_graph')).toBe(true)
   })
 
+  it('子任务里写的文件跟着 task 的结果进台账', () => {
+    const items: AgentProcessItem[] = [
+      call('task', { prompt: '写一个 Actor 类' }),
+      {
+        type: 'tool-result',
+        data: {
+          toolName: 'task',
+          isError: false,
+          result: {
+            text: 'done',
+            changes: [
+              {
+                toolName: 'write_local_file',
+                args: { path: 'D:/Proj/Source/MyActor.h', content: '...' },
+                risk: 'mutating',
+                isError: false
+              },
+              {
+                toolName: 'edit_local_file',
+                args: { path: 'D:/Proj/Source/MyActor.cpp' },
+                risk: 'mutating',
+                isError: true
+              }
+            ]
+          }
+        },
+        timestamp: 2
+      }
+    ]
+
+    const changes = summarizeChanges(items, { ...RISKS, task: 'safe' })
+
+    expect(changes.map((change) => [change.toolName, change.target, change.failed])).toEqual([
+      ['write_local_file', 'D:/Proj/Source/MyActor.h', false],
+      ['edit_local_file', 'D:/Proj/Source/MyActor.cpp', true]
+    ])
+    expect(groupChanges(changes).every((group) => group.local)).toBe(true)
+  })
+
   it('ignores tools the risk table does not know', () => {
     expect(summarizeChanges([call('mystery_tool', {})], RISKS)).toEqual([])
   })

@@ -18,13 +18,14 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { z } from 'zod'
 
 import type { TeamModel, TeamUsage } from '../../../../shared/agentTeam'
+import type { FileChange } from '../../../../shared/fileChange'
 import {
   formatInterruptedWrites,
   summarizeDoneWrites,
   WriteLedger,
   type WriteEntry
 } from '../../core/writeLedger'
-import { defineTool, type UnrealAgentTool } from '../defineTool'
+import { defineTool, type ToolRisk, type UnrealAgentTool } from '../defineTool'
 
 /**
  * 把还没有结果的工具调用从继承的上下文里摘掉。
@@ -79,6 +80,17 @@ export function stripPendingToolCalls(messages: readonly AgentMessage[]): AgentM
 }
 
 /** 子 agent 运行结果 */
+/** 子任务里的一次写工具调用。形状对着渲染层 `summarizeChanges()` 读的那几样 */
+export interface SubtaskChange {
+  toolName: string
+  args: unknown
+  /** 按这次参数算过的风险（`effectiveRisk`），不会是 safe */
+  risk: ToolRisk
+  isError: boolean
+  /** 写本地文件时改前改后的快照（见 `localShell.ts`） */
+  fileChange?: FileChange
+}
+
 export interface SubAgentResult {
   text: string
   /** 子 agent 内部跑了多少条消息，用于界面展示和成本归因 */
@@ -96,6 +108,13 @@ export interface SubAgentResult {
    * 「material_apply ×8」回读不了，「material_apply ×8（BossA）」可以。
    */
   writes?: WriteEntry[]
+  /**
+   * 这一路里每次写工具调用的原样记录，给界面的「本轮改动」用（模型看不到）。
+   *
+   * 子任务的工具调用不进主对话的过程日志，没有这一份，子任务里写的文件、
+   * 改的资产在主对话的改动清单里一条都没有。
+   */
+  changes?: SubtaskChange[]
   /** 这一路是不是以只读模式跑的 */
   readOnly?: boolean
   /**

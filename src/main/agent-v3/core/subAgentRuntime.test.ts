@@ -248,6 +248,47 @@ describe('真实子任务运行边界', () => {
     expect(result.writeToolCalls).toEqual({ write_state: 2 })
   })
 
+  it('写操作原样交回给界面，带上写文件的快照', async () => {
+    const fileChange = { path: 'D:/p/a.h', before: '', after: 'x', created: true }
+    buildTools.mockReturnValue([
+      defineTool({
+        name: 'read_state',
+        namespace: 'asset',
+        description: 'read',
+        input: z.object({}),
+        risk: 'safe',
+        execute: async () => ({ text: 'read' })
+      }),
+      defineTool({
+        name: 'write_state',
+        namespace: 'asset',
+        description: 'write',
+        input: z.object({ path: z.string() }),
+        risk: 'mutating',
+        execute: async () => ({ text: 'written', details: { fileChange } })
+      })
+    ])
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall('read_state', {}, { id: 'r1' }),
+        fauxToolCall('write_state', { path: 'D:/p/a.h' }, { id: 'w1' })
+      ]),
+      fauxAssistantMessage('done')
+    ])
+
+    const result = await runSubAgent(parent, { prompt: 'work', seedMessages: [] })
+
+    expect(result.changes).toEqual([
+      {
+        toolName: 'write_state',
+        args: { path: 'D:/p/a.h' },
+        risk: 'mutating',
+        isError: false,
+        fileChange
+      }
+    ])
+  })
+
   /**
    * 子任务的结论是它自己写的，可能与事实不符（真机上三份报告互相矛盾）。
    * 审计那一行不是它写的，必须跟着结论一起进父 agent 的上下文。

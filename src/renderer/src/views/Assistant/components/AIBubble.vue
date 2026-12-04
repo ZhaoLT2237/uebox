@@ -642,7 +642,7 @@ import AppButton from '@renderer/components/AppButton.vue'
 import { useReadAloud } from '../composables/useReadAloud'
 import { useFileReview } from '../composables/useFileReview'
 import {
-  readFileChange,
+  fileChangesInResult,
   mergeFileChanges,
   fileDiff,
   type FileChange
@@ -1459,8 +1459,7 @@ const fileDiffs = computed(() => {
         continue
       }
     }
-    const change = readFileChange((result as { fileChange?: unknown } | undefined)?.fileChange)
-    if (change) changes.push(change)
+    changes.push(...fileChangesInResult(result))
   }
   return mergeFileChanges(changes)
 })

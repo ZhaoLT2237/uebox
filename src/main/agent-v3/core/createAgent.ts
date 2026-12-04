@@ -55,10 +55,11 @@ import {
   computerUseAvailable,
   heldInput
 } from '../capabilities/computerUse'
-import { createTaskTool, type SubAgentResult } from '../tools/builtin/task'
+import { createTaskTool, type SubAgentResult, type SubtaskChange } from '../tools/builtin/task'
 import { createResultQueryTool } from '../tools/builtin/resultQuery'
 import { RESULT_QUERY_TOOL_NAME, createResultArchiver } from './resultArchive'
 import { oneLine, pickStepTarget } from '../../../shared/stepTarget'
+import { readFileChange } from '../../../shared/fileChange'
 import {
   ALWAYS_RESIDENT_TOOL_NAMES,
   createToolSearch,
@@ -1689,12 +1690,23 @@ export async function runSubAgent(
   // 按这次的参数算（dry_run 预演不算写）
   const metaByName = new Map(allTools.map((tool) => [tool.name, tool.unrealBox]))
 
+  // 交给界面「本轮改动」的原样记录（见 `SubAgentResult.changes`），按开始顺序
+  const changes = new Map<string, SubtaskChange>()
+  const nestedChanges: SubtaskChange[] = []
+
   agent.subscribe((event) => {
     if (event.type === 'tool_execution_start') {
       // 开始事件先记成「在途」：被停下时它是最该回读的那条。只有结束事件
       // 成功才转成「已完成」—— 被审批门挡下、工具不在清单里的，结束事件都是失败，会被划掉
-      if (effectiveRisk(metaByName.get(event.toolName), event.args) !== 'safe') {
+      const risk = effectiveRisk(metaByName.get(event.toolName), event.args)
+      if (risk !== 'safe') {
         ledger.start(event.toolCallId, event.toolName, event.args)
+        changes.set(event.toolCallId, {
+          toolName: event.toolName,
+          args: event.args,
+          risk,
+          isError: false
+        })
       }
       // 带上对象，界面点开这一路时每一步才说得清「对什么做的」（格式见渲染层 agentSubtasks.ts）
       const target = isRecord(event.args) ? pickStepTarget(event.args) : ''
@@ -1716,6 +1728,19 @@ export async function runSubAgent(
     }
     if (event.type !== 'tool_execution_end') return
     ledger.end(event.toolCallId, !event.isError)
+    const details = (event.result as { details?: unknown } | undefined)?.details as
+      | { fileChange?: unknown; changes?: unknown }
+      | undefined
+    const change = changes.get(event.toolCallId)
+    if (change) {
+      change.isError = event.isError
+      const fileChange = event.isError ? undefined : readFileChange(details?.fileChange)
+      if (fileChange) change.fileChange = fileChange
+    }
+    // 子任务里再派的子任务：它的记录并进这一路
+    if (!event.isError && Array.isArray(details?.changes)) {
+      nestedChanges.push(...(details.changes as SubtaskChange[]))
+    }
   })
 
   const onAbort = (): void => agent.abort()
@@ -1764,6 +1789,7 @@ export async function runSubAgent(
           messageCount: withoutSystemMessages(agent.state.messages.slice(seededCount)).length,
           writeToolCalls: ledger.counts(),
           writes: ledger.list(),
+          changes: [...changes.values(), ...nestedChanges],
           readOnly: Boolean(input.readOnly),
           usage: spent
         }

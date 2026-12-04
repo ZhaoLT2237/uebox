@@ -710,6 +710,17 @@ export function summarizeChanges(
   const entries: ChangeEntry[] = []
 
   for (const item of items) {
+    // 子任务里的写操作不在这份过程日志里，跟着 `task` 的结果交回来
+    if (item.type === 'tool-result') {
+      for (const change of readSubtaskChanges(item)) {
+        if (!RISKS.has(change.risk) || change.risk === 'safe') continue
+        pushCallEntries(entries, change.toolName, change.args, change.risk, {
+          isError: change.isError === true,
+          result: undefined
+        })
+      }
+      continue
+    }
     if (item.type !== 'tool-call') continue
 
     const call = readToolCall(item)
@@ -729,53 +740,80 @@ export function summarizeChanges(
     const risk = call.risk ?? declared
     if (risk === 'safe') continue
 
-    const detail = extractChangeDetail(call.name, call.args)
-
-    // `ue_manage_plugin` 的 Query 是只读查询，什么都没改。风险表按工具定级，
-    // 看不见参数里的方向 —— 不在这里挡一下，一次查询也会以「启用/停用插件」
-    // 的面目进台账，用户还以为插件被动过了
-    if (call.name === 'ue_manage_plugin' && detail !== 'Enable' && detail !== 'Disable') continue
-    // 同理：dry_run=true 的预演（清理重定向器、删资产、搬迁……）什么都没改
-    if ((call.args as { dry_run?: unknown } | undefined)?.dry_run === true) continue
-
-    const paired = resultsByTool.get(call.name)?.[index]
-    const failed = paired?.isError === true
-
-    const entry: ChangeEntry = {
-      toolName: call.name,
-      risk,
-      target: extractChangeTarget(call.args),
-      // 工具自己报了 undoable 就以它为准 —— 同一个工具的不同调用可撤销性不同
-      reversible: readUndoableFlag(paired?.result) ?? isReversibleTool(call.name),
-      failed
-    }
-    // detail 挂在后面而不是放进字面量：历史消息里存的是没有 detail 的旧条目，
-    // 两边结构要保持「可选字段缺席」一致
-    if (detail) entry.detail = detail
-
-    // 返回值是事实，参数只是意图。有返回值就按它展开 —— 一次调用动了三个 Actor
-    // 就是三行，每行带着那个 Actor 上真写进去的属性。失败的调用没有返回值可读，
-    // 退回参数那一行（它本来也什么都没改）
-    const outcomes = failed ? [] : extractChangeOutcomes(call.name, paired?.result)
-    if (outcomes.length === 0) {
-      entries.push(entry)
-      continue
-    }
-
-    for (const outcome of outcomes) {
-      const expanded: ChangeEntry = {
-        ...entry,
-        target: outcome.target,
-        failed: outcome.failed === true
-      }
-      const outcomeDetail = outcome.detail ?? detail
-      if (outcomeDetail) expanded.detail = outcomeDetail
-      else delete expanded.detail
-      entries.push(expanded)
-    }
+    pushCallEntries(entries, call.name, call.args, risk, resultsByTool.get(call.name)?.[index])
   }
 
   return entries
+}
+
+/** `task` 结果里的 `changes`（见主进程 `SubAgentResult.changes`） */
+function readSubtaskChanges(
+  item: AgentProcessItem
+): Array<{ toolName: string; args: unknown; risk: ToolRisk; isError?: boolean }> {
+  const data = item.data as { toolName?: unknown; isError?: unknown; result?: unknown } | undefined
+  if (data?.toolName !== 'task' || data.isError === true) return []
+  const result = parseMaybeJson(data.result)
+  const changes = isPlainObject(result) ? result.changes : undefined
+  if (!Array.isArray(changes)) return []
+  return changes.filter(
+    (change): change is { toolName: string; args: unknown; risk: ToolRisk; isError?: boolean } =>
+      isPlainObject(change) &&
+      typeof change.toolName === 'string' &&
+      typeof change.risk === 'string'
+  )
+}
+
+/** 一次写工具调用记进台账：一行，或按返回值展开成动到的几样东西 */
+function pushCallEntries(
+  entries: ChangeEntry[],
+  toolName: string,
+  args: unknown,
+  risk: ToolRisk,
+  paired: { isError: boolean; result: unknown } | undefined
+): void {
+  const detail = extractChangeDetail(toolName, args)
+
+  // `ue_manage_plugin` 的 Query 是只读查询，什么都没改。风险表按工具定级，
+  // 看不见参数里的方向 —— 不在这里挡一下，一次查询也会以「启用/停用插件」
+  // 的面目进台账，用户还以为插件被动过了
+  if (toolName === 'ue_manage_plugin' && detail !== 'Enable' && detail !== 'Disable') return
+  // 同理：dry_run=true 的预演（清理重定向器、删资产、搬迁……）什么都没改
+  if ((args as { dry_run?: unknown } | undefined)?.dry_run === true) return
+
+  const failed = paired?.isError === true
+
+  const entry: ChangeEntry = {
+    toolName,
+    risk,
+    target: extractChangeTarget(args),
+    // 工具自己报了 undoable 就以它为准 —— 同一个工具的不同调用可撤销性不同
+    reversible: readUndoableFlag(paired?.result) ?? isReversibleTool(toolName),
+    failed
+  }
+  // detail 挂在后面而不是放进字面量：历史消息里存的是没有 detail 的旧条目，
+  // 两边结构要保持「可选字段缺席」一致
+  if (detail) entry.detail = detail
+
+  // 返回值是事实，参数只是意图。有返回值就按它展开 —— 一次调用动了三个 Actor
+  // 就是三行，每行带着那个 Actor 上真写进去的属性。失败的调用没有返回值可读，
+  // 退回参数那一行（它本来也什么都没改）
+  const outcomes = failed ? [] : extractChangeOutcomes(toolName, paired?.result)
+  if (outcomes.length === 0) {
+    entries.push(entry)
+    return
+  }
+
+  for (const outcome of outcomes) {
+    const expanded: ChangeEntry = {
+      ...entry,
+      target: outcome.target,
+      failed: outcome.failed === true
+    }
+    const outcomeDetail = outcome.detail ?? detail
+    if (outcomeDetail) expanded.detail = outcomeDetail
+    else delete expanded.detail
+    entries.push(expanded)
+  }
 }
 
 /**

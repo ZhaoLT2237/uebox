@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { fileDiff, readFileChange, mergeFileChanges } from './fileChange'
+import {
+  fileChangesInResult,
+  fileDiff,
+  readFileChange,
+  mergeFileChanges,
+  type FileChange
+} from './fileChange'
 
 describe('fileDiff', () => {
   it('merges one turn without mutating snapshots or swallowing external changes', () => {
@@ -40,5 +46,23 @@ describe('fileDiff', () => {
   it('rejects malformed historical records', () => {
     expect(readFileChange({ path: 'x', before: 1, after: '' })).toBeUndefined()
     expect(readFileChange(null)).toBeUndefined()
+  })
+})
+
+describe('fileChangesInResult', () => {
+  const snap = (path: string): FileChange => ({ path, before: '', after: 'x', created: true })
+
+  it('工具自己的快照和子任务交回的快照都取出来', () => {
+    expect(
+      fileChangesInResult({
+        fileChange: snap('a.txt'),
+        changes: [{ fileChange: snap('b.txt') }, { toolName: 'ue_save' }, null]
+      }).map((change) => change.path)
+    ).toEqual(['a.txt', 'b.txt'])
+  })
+
+  it('没有快照时返回空', () => {
+    expect(fileChangesInResult(undefined)).toEqual([])
+    expect(fileChangesInResult({ text: 'done' })).toEqual([])
   })
 })
