@@ -1450,7 +1450,7 @@ const fileGroups = computed(() => changeGroups.value.filter((group) => group.loc
 const fileDiffs = computed(() => {
   const changes: FileChange[] = []
   for (const item of props.agentProcess ?? []) {
-    if (item.type !== 'tool-result' || item.data?.isError) continue
+    if (item.type !== 'tool-result') continue
     let result = item.data?.result
     if (typeof result === 'string') {
       try {
@@ -1459,7 +1459,7 @@ const fileDiffs = computed(() => {
         continue
       }
     }
-    changes.push(...fileChangesInResult(result))
+    changes.push(...fileChangesInResult(result, item.data?.toolName, item.data?.isError === true))
   }
   return mergeFileChanges(changes)
 })

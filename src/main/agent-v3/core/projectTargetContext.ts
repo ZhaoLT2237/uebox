@@ -91,26 +91,36 @@ export interface TargetProjectRef {
    * 外部 MCP 调用、无头跑本来就没有会话，那是对的；agent 的每一轮都必须给。
    */
   sessionId?: string
-  /** 见 `TargetProjectStore.pendingProjectPath`。外部 MCP 会话跨调用带着它，见 {@link snapshotTarget} */
-  pendingProjectPath?: string
 }
 
 const storage = new AsyncLocalStorage<TargetProjectStore>()
 
 /**
- * 当前执行流的目标，原样抄一份。
+ * 一份能跨多次调用共用的目标，外部 MCP 会话一条会话一份（issue #96）。
  *
- * 外部 MCP 会话用它：一次 `tools/call` 一个执行流，`open_project` 切过去的目标
- * 要在调用结束时抄出来、下一次调用再带进去，不然切了等于没切（issue #96）。
+ * 第三方客户端（Codex / Claude Code）每次 `tools/call` 都是一条新执行流。
+ * 让同一条会话的每次调用都跑在**同一个对象**上，`open_project` 一切过去，
+ * 并发的、后到的调用当场就看得见，不用在调用结束时抄来抄去。
  */
-export function snapshotTarget(): TargetProjectRef | undefined {
-  const store = storage.getStore()
-  if (!store) return undefined
-  return {
-    ...(store.connectionId ? { connectionId: store.connectionId } : {}),
-    ...(store.projectPath ? { projectPath: store.projectPath } : {}),
-    ...(store.pendingProjectPath ? { pendingProjectPath: store.pendingProjectPath } : {})
-  }
+export type TargetStore = TargetProjectStore
+
+export function createTargetStore(): TargetStore {
+  return { connectionId: undefined }
+}
+
+/** 在一份现成的目标上跑。`fn` 里切目标会写进这份对象本身 */
+export function runWithTargetStore<T>(store: TargetStore, fn: () => T): T {
+  return storage.run(store, fn)
+}
+
+/**
+ * 这份目标钉着的工程现在没连着时，返回它的路径。
+ *
+ * 不改发给别的工程（见文件头），但报错时要让调用方知道是哪个工程断了、怎么换。
+ */
+export function disconnectedPinnedProject(store: TargetStore): string | undefined {
+  if (!store.connectionId || !store.projectPath) return undefined
+  return isLive(store.connectionId) ? undefined : store.projectPath
 }
 
 /** Host-bound identity, never supplied by tool arguments. */
@@ -163,7 +173,6 @@ export function runWithTargetConnectionId<T>(
     {
       connectionId: ref.connectionId,
       ...(ref.projectPath ? { projectPath: ref.projectPath } : {}),
-      ...(ref.pendingProjectPath ? { pendingProjectPath: ref.pendingProjectPath } : {}),
       ...(sessionId ? { sessionId } : {})
     },
     fn

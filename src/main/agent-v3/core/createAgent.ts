@@ -55,7 +55,12 @@ import {
   computerUseAvailable,
   heldInput
 } from '../capabilities/computerUse'
-import { createTaskTool, type SubAgentResult, type SubtaskChange } from '../tools/builtin/task'
+import {
+  createTaskTool,
+  takeFailedSubtaskChanges,
+  type SubAgentResult,
+  type SubtaskChange
+} from '../tools/builtin/task'
 import { createResultQueryTool } from '../tools/builtin/resultQuery'
 import { RESULT_QUERY_TOOL_NAME, createResultArchiver } from './resultArchive'
 import { oneLine, pickStepTarget } from '../../../shared/stepTarget'
@@ -1410,10 +1415,16 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
         ...hookNotes,
         planReminder(onlineTools, hookCtx.assistantMessage, hookCtx.toolCall.id)
       ].filter((text): text is string => !!text)
-      if (!extra.length && !archived) return undefined
+      // 子任务被停下、出错时 pi 只留错误文字，它已经写下的东西靠这里放回 details，界面「本轮改动」才看得见
+      const failedChanges =
+        hookCtx.isError && hookCtx.toolCall.name === 'task'
+          ? takeFailedSubtaskChanges(hookCtx.toolCall.id)
+          : undefined
+      if (!extra.length && !archived && !failedChanges) return undefined
       return {
         content: [...content, ...extra.map((text) => ({ type: 'text' as const, text }))],
-        ...(archived ? { details: archived.details } : {})
+        ...(archived ? { details: archived.details } : {}),
+        ...(failedChanges ? { details: { changes: failedChanges } } : {})
       }
     },
     toolExecution: 'parallel',
@@ -1552,6 +1563,8 @@ export async function runSubAgent(
      * 而那恰恰是父 agent 最需要知道「它已经动了什么」的时候（见 `writeLedger.ts`）。
      */
     ledger?: WriteLedger
+    /** 每次写工具调用的原样记录，由调用方持有，理由同 `ledger`（见 `SubAgentResult.changes`） */
+    changes?: SubtaskChange[]
     /**
      * 工作室里的一个队员（见 `core/team/`）。带了它，子 agent 的系统提示词换成队员的
      * 人设，手上多一个任务板工具。模型见 `model`。
@@ -1692,7 +1705,7 @@ export async function runSubAgent(
 
   // 交给界面「本轮改动」的原样记录（见 `SubAgentResult.changes`），按开始顺序
   const changes = new Map<string, SubtaskChange>()
-  const nestedChanges: SubtaskChange[] = []
+  const collected = input.changes ?? []
 
   agent.subscribe((event) => {
     if (event.type === 'tool_execution_start') {
@@ -1701,12 +1714,14 @@ export async function runSubAgent(
       const risk = effectiveRisk(metaByName.get(event.toolName), event.args)
       if (risk !== 'safe') {
         ledger.start(event.toolCallId, event.toolName, event.args)
-        changes.set(event.toolCallId, {
+        const change: SubtaskChange = {
           toolName: event.toolName,
           args: event.args,
           risk,
           isError: false
-        })
+        }
+        changes.set(event.toolCallId, change)
+        collected.push(change)
       }
       // 带上对象，界面点开这一路时每一步才说得清「对什么做的」（格式见渲染层 agentSubtasks.ts）
       const target = isRecord(event.args) ? pickStepTarget(event.args) : ''
@@ -1736,10 +1751,16 @@ export async function runSubAgent(
       change.isError = event.isError
       const fileChange = event.isError ? undefined : readFileChange(details?.fileChange)
       if (fileChange) change.fileChange = fileChange
+      // 界面按返回值判断能不能撤销、一次动了几样东西。快照已经单独放在 fileChange 上
+      if (!event.isError && isRecord(details)) {
+        const result: Record<string, unknown> = { ...details }
+        delete result.fileChange
+        if (Object.keys(result).length) change.result = result
+      }
     }
-    // 子任务里再派的子任务：它的记录并进这一路
-    if (!event.isError && Array.isArray(details?.changes)) {
-      nestedChanges.push(...(details.changes as SubtaskChange[]))
+    // 子任务里再派的子任务：它的记录并进这一路。失败、被停下的也有（见 `takeFailedSubtaskChanges`）
+    if (event.toolName === 'task' && Array.isArray(details?.changes)) {
+      collected.push(...(details.changes as SubtaskChange[]))
     }
   })
 
@@ -1789,7 +1810,7 @@ export async function runSubAgent(
           messageCount: withoutSystemMessages(agent.state.messages.slice(seededCount)).length,
           writeToolCalls: ledger.counts(),
           writes: ledger.list(),
-          changes: [...changes.values(), ...nestedChanges],
+          changes: collected,
           readOnly: Boolean(input.readOnly),
           usage: spent
         }

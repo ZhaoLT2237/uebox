@@ -157,6 +157,37 @@ describe('changeSummary', () => {
     expect(groupChanges(changes).every((group) => group.local)).toBe(true)
   })
 
+  it('task 失败了也读子任务交回的改动，可撤销看工具自己的返回值', () => {
+    const items: AgentProcessItem[] = [
+      call('task', { prompt: '清理资产' }),
+      {
+        type: 'tool-result',
+        data: {
+          toolName: 'task',
+          isError: true,
+          result: {
+            changes: [
+              {
+                toolName: 'blueprint_apply_graph',
+                args: { asset_path: '/Game/BP_A' },
+                risk: 'mutating',
+                isError: false,
+                result: { undoable: false }
+              }
+            ]
+          }
+        },
+        timestamp: 2
+      }
+    ]
+
+    const changes = summarizeChanges(items, { ...RISKS, task: 'safe' })
+
+    expect(changes.map((change) => [change.toolName, change.reversible])).toEqual([
+      ['blueprint_apply_graph', false]
+    ])
+  })
+
   it('ignores tools the risk table does not know', () => {
     expect(summarizeChanges([call('mystery_tool', {})], RISKS)).toEqual([])
   })

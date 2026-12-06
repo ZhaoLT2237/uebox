@@ -516,5 +516,6 @@ async function setupProducerSession(): Promise<McpSessionSetup> {
       { teamOf: team.producerTeam, running: runningHybridTeam }
     )
   )
-  return { tools, instructions: PRODUCER_INSTRUCTIONS, dispose: team.dispose }
+  // 队员的活从制作人的调用里派出去，不能共用制作人这条会话的目标（见 `McpSessionSetup.perCallTarget`）
+  return { tools, instructions: PRODUCER_INSTRUCTIONS, dispose: team.dispose, perCallTarget: true }
 }

@@ -28,7 +28,7 @@ vi.mock('../../appSettingsManager', () => ({
 }))
 
 import { NoConclusionError, runSubAgent } from './createAgent'
-import { createTaskTool } from '../tools/builtin/task'
+import { createTaskTool, type SubtaskChange } from '../tools/builtin/task'
 
 const faux = fauxProvider({ tokensPerSecond: 100000 })
 const models = createModels()
@@ -265,7 +265,7 @@ describe('真实子任务运行边界', () => {
         description: 'write',
         input: z.object({ path: z.string() }),
         risk: 'mutating',
-        execute: async () => ({ text: 'written', details: { fileChange } })
+        execute: async () => ({ text: 'written', details: { fileChange, undoable: false } })
       })
     ])
     faux.setResponses([
@@ -284,8 +284,44 @@ describe('真实子任务运行边界', () => {
         args: { path: 'D:/p/a.h' },
         risk: 'mutating',
         isError: false,
-        fileChange
+        fileChange,
+        result: { undoable: false }
       }
+    ])
+  })
+
+  it('子任务被停下时，已经写下的东西留在调用方给的记录里', async () => {
+    const controller = new AbortController()
+    buildTools.mockReturnValue([
+      defineTool({
+        name: 'write_state',
+        namespace: 'asset',
+        description: 'write',
+        input: z.object({ path: z.string() }),
+        risk: 'mutating',
+        execute: async () => {
+          controller.abort()
+          return { text: 'written' }
+        }
+      })
+    ])
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('write_state', { path: 'D:/p/a.h' }, { id: 'w1' })]),
+      fauxAssistantMessage('done')
+    ])
+    const changes: SubtaskChange[] = []
+
+    await expect(
+      runSubAgent(parent, {
+        prompt: 'work',
+        seedMessages: [],
+        changes,
+        signal: controller.signal
+      })
+    ).rejects.toThrow()
+
+    expect(changes.map((change) => [change.toolName, change.args])).toEqual([
+      ['write_state', { path: 'D:/p/a.h' }]
     ])
   })
 

@@ -51,18 +51,32 @@ describe('fileDiff', () => {
 
 describe('fileChangesInResult', () => {
   const snap = (path: string): FileChange => ({ path, before: '', after: 'x', created: true })
+  const result = {
+    fileChange: snap('a.txt'),
+    changes: [{ fileChange: snap('b.txt') }, { toolName: 'ue_save' }, null]
+  }
 
   it('工具自己的快照和子任务交回的快照都取出来', () => {
-    expect(
-      fileChangesInResult({
-        fileChange: snap('a.txt'),
-        changes: [{ fileChange: snap('b.txt') }, { toolName: 'ue_save' }, null]
-      }).map((change) => change.path)
-    ).toEqual(['a.txt', 'b.txt'])
+    expect(fileChangesInResult(result, 'task', false).map((change) => change.path)).toEqual([
+      'a.txt',
+      'b.txt'
+    ])
+  })
+
+  it('只有 task 的 changes 才展开', () => {
+    expect(fileChangesInResult(result, 'other_tool', false).map((change) => change.path)).toEqual([
+      'a.txt'
+    ])
+  })
+
+  it('失败的 task 仍交回子任务写下的文件，自己的快照不算', () => {
+    expect(fileChangesInResult(result, 'task', true).map((change) => change.path)).toEqual([
+      'b.txt'
+    ])
   })
 
   it('没有快照时返回空', () => {
-    expect(fileChangesInResult(undefined)).toEqual([])
-    expect(fileChangesInResult({ text: 'done' })).toEqual([])
+    expect(fileChangesInResult(undefined, 'task', false)).toEqual([])
+    expect(fileChangesInResult({ text: 'done' }, 'task', false)).toEqual([])
   })
 })

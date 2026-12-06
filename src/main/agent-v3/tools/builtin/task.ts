@@ -89,6 +89,25 @@ export interface SubtaskChange {
   isError: boolean
   /** 写本地文件时改前改后的快照（见 `localShell.ts`） */
   fileChange?: FileChange
+  /** 工具返回的 details（去掉 fileChange）。界面靠它读 `undoable`、一次动了哪几样 */
+  result?: unknown
+}
+
+/**
+ * 正在跑的 `task` 调用记下的改动，按调用 id 放着，子任务每写一样就多一条。
+ *
+ * 被停下、出错时 pi 只留错误文字，details 是空的；`afterToolCall` 从这里取回来放进 details，
+ * 不然子任务写下的文件在「本轮改动」里一条都没有。停下走的是赛跑（`runAbortable`），
+ * 错误比子任务收尾先到，所以要在开跑时就登记，不能等它抛出来再记。
+ * 成功的调用随结果交回，这里当场删掉；没人来取的（外部 MCP 直接调 `task`）不留太多
+ */
+const liveChanges = new Map<string, SubtaskChange[]>()
+const MAX_UNCLAIMED = 32
+
+export function takeFailedSubtaskChanges(toolCallId: string): SubtaskChange[] | undefined {
+  const changes = liveChanges.get(toolCallId)
+  liveChanges.delete(toolCallId)
+  return changes?.length ? changes : undefined
 }
 
 export interface SubAgentResult {
@@ -167,6 +186,8 @@ export interface TaskToolDeps {
     onProgress?: (text: string) => void
     /** 写操作台账，被停下时由 task 自己读出来交给父 agent */
     ledger?: WriteLedger
+    /** 每次写工具调用的原样记录，边跑边记（见 `SubAgentResult.changes`）。被停下时由 task 交给界面 */
+    changes?: SubtaskChange[]
     /** 调用方点名的模型（见 `models`）。不给就用默认的 */
     model?: TeamModel
   }) => Promise<SubAgentResult>
@@ -310,9 +331,15 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
       const ledger = new WriteLedger()
       ctx.setAbortNote?.(() => formatInterruptedWrites(ledger.list(), Boolean(read_only)))
 
+      const changes: SubtaskChange[] = []
+      liveChanges.set(ctx.toolCallId, changes)
+      if (liveChanges.size > MAX_UNCLAIMED) {
+        liveChanges.delete(liveChanges.keys().next().value as string)
+      }
       const result = await deps.runSubAgent({
         prompt,
         ledger,
+        changes,
         ...(namespaces ? { namespaces } : {}),
         ...(read_only ? { readOnly: true } : {}),
         ...(pinned ? { model: pinned } : {}),
@@ -321,6 +348,7 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
         // 子 agent 的进度实时冒泡到界面，用户能看到它在干什么
         onProgress: (text) => ctx.report({ text })
       })
+      liveChanges.delete(ctx.toolCallId)
 
       // 审计那一行跟着结论走。子 agent 的结论是它自己写的，可能与事实不符；
       // 这一行不是它写的，是记账记出来的

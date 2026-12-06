@@ -710,13 +710,14 @@ export function summarizeChanges(
   const entries: ChangeEntry[] = []
 
   for (const item of items) {
-    // 子任务里的写操作不在这份过程日志里，跟着 `task` 的结果交回来
+    // 子任务里的写操作不在这份过程日志里，跟着 `task` 的结果交回来。
+    // 子任务被停下、出错时也交回已经做了的那些，所以 `task` 失败了也要读
     if (item.type === 'tool-result') {
       for (const change of readSubtaskChanges(item)) {
         if (!RISKS.has(change.risk) || change.risk === 'safe') continue
         pushCallEntries(entries, change.toolName, change.args, change.risk, {
           isError: change.isError === true,
-          result: undefined
+          result: change.result
         })
       }
       continue
@@ -749,14 +750,22 @@ export function summarizeChanges(
 /** `task` 结果里的 `changes`（见主进程 `SubAgentResult.changes`） */
 function readSubtaskChanges(
   item: AgentProcessItem
-): Array<{ toolName: string; args: unknown; risk: ToolRisk; isError?: boolean }> {
-  const data = item.data as { toolName?: unknown; isError?: unknown; result?: unknown } | undefined
-  if (data?.toolName !== 'task' || data.isError === true) return []
+): Array<{ toolName: string; args: unknown; risk: ToolRisk; isError?: boolean; result?: unknown }> {
+  const data = item.data as { toolName?: unknown; result?: unknown } | undefined
+  if (data?.toolName !== 'task') return []
   const result = parseMaybeJson(data.result)
   const changes = isPlainObject(result) ? result.changes : undefined
   if (!Array.isArray(changes)) return []
   return changes.filter(
-    (change): change is { toolName: string; args: unknown; risk: ToolRisk; isError?: boolean } =>
+    (
+      change
+    ): change is {
+      toolName: string
+      args: unknown
+      risk: ToolRisk
+      isError?: boolean
+      result?: unknown
+    } =>
       isPlainObject(change) &&
       typeof change.toolName === 'string' &&
       typeof change.risk === 'string'

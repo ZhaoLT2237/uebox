@@ -48,7 +48,7 @@ export function fileChangesOf(process: unknown): FileChange[] {
   if (!Array.isArray(process)) return []
   const changes: FileChange[] = []
   for (const item of process) {
-    if (item?.type !== 'tool-result' || item.data?.isError) continue
+    if (item?.type !== 'tool-result') continue
     let result: unknown = item.data?.result
     if (typeof result === 'string') {
       try {
@@ -57,7 +57,7 @@ export function fileChangesOf(process: unknown): FileChange[] {
         continue
       }
     }
-    changes.push(...fileChangesInResult(result))
+    changes.push(...fileChangesInResult(result, item.data?.toolName, item.data?.isError === true))
   }
   return mergeFileChanges(changes)
 }
