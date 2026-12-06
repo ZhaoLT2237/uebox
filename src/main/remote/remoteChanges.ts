@@ -49,7 +49,8 @@ export function fileChangesOf(process: unknown): FileChange[] {
   const changes: FileChange[] = []
   for (const item of process) {
     if (item?.type !== 'tool-result') continue
-    let result: unknown = item.data?.result
+    // 失败的 task：result 是错误文本，子任务写下的清单在 changes 上
+    let result: unknown = item.data?.changes ? { changes: item.data.changes } : item.data?.result
     if (typeof result === 'string') {
       try {
         result = JSON.parse(result)

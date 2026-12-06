@@ -93,20 +93,13 @@ export interface SubtaskChange {
   result?: unknown
 }
 
-/**
- * 正在跑的 `task` 调用记下的改动，按调用 id 放着，子任务每写一样就多一条。
- *
- * 被停下、出错时 pi 只留错误文字，details 是空的；`afterToolCall` 从这里取回来放进 details，
- * 不然子任务写下的文件在「本轮改动」里一条都没有。停下走的是赛跑（`runAbortable`），
- * 错误比子任务收尾先到，所以要在开跑时就登记，不能等它抛出来再记。
- * 成功的调用随结果交回，这里当场删掉；没人来取的（外部 MCP 直接调 `task`）不留太多
- */
-const liveChanges = new Map<string, SubtaskChange[]>()
-const MAX_UNCLAIMED = 32
-
-export function takeFailedSubtaskChanges(toolCallId: string): SubtaskChange[] | undefined {
-  const changes = liveChanges.get(toolCallId)
-  liveChanges.delete(toolCallId)
+/** 从 `TaskToolDeps.failedChanges` 里取走一次失败调用的改动，取一次就没了 */
+export function takeFailedSubtaskChanges(
+  stash: Map<string, SubtaskChange[]>,
+  toolCallId: string
+): SubtaskChange[] | undefined {
+  const changes = stash.get(toolCallId)
+  stash.delete(toolCallId)
   return changes?.length ? changes : undefined
 }
 
@@ -194,6 +187,16 @@ export interface TaskToolDeps {
 
   /** 取当前父 agent 的 transcript。延迟到调用时取，拿到的才是最新的 */
   getParentMessages: () => AgentMessage[]
+
+  /**
+   * 正在跑的调用记下的改动，按调用 id 放着，子任务每写一样就多一条。
+   *
+   * 被停下、出错时 pi 只留错误文字，details 是空的；父 agent 的 `afterToolCall` 从这里取回来
+   * 放进 details，不然子任务写下的文件在「本轮改动」里一条都没有。停下走的是赛跑
+   * （`runAbortable`），错误比子任务收尾先到，所以开跑时就登记。每个 agent 一份：
+   * 调用 id 是模型给的，不同会话可能撞号。没人来取的调用方（外部 MCP）不给
+   */
+  failedChanges?: Map<string, SubtaskChange[]>
 
   /** 生成父上下文的摘要，供 contextMode: 'summary' 使用 */
   summarize?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<string>
@@ -332,10 +335,7 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
       ctx.setAbortNote?.(() => formatInterruptedWrites(ledger.list(), Boolean(read_only)))
 
       const changes: SubtaskChange[] = []
-      liveChanges.set(ctx.toolCallId, changes)
-      if (liveChanges.size > MAX_UNCLAIMED) {
-        liveChanges.delete(liveChanges.keys().next().value as string)
-      }
+      deps.failedChanges?.set(ctx.toolCallId, changes)
       const result = await deps.runSubAgent({
         prompt,
         ledger,
@@ -348,7 +348,7 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
         // 子 agent 的进度实时冒泡到界面，用户能看到它在干什么
         onProgress: (text) => ctx.report({ text })
       })
-      liveChanges.delete(ctx.toolCallId)
+      deps.failedChanges?.delete(ctx.toolCallId)
 
       // 审计那一行跟着结论走。子 agent 的结论是它自己写的，可能与事实不符；
       // 这一行不是它写的，是记账记出来的

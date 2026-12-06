@@ -751,10 +751,11 @@ export function summarizeChanges(
 function readSubtaskChanges(
   item: AgentProcessItem
 ): Array<{ toolName: string; args: unknown; risk: ToolRisk; isError?: boolean; result?: unknown }> {
-  const data = item.data as { toolName?: unknown; result?: unknown } | undefined
+  const data = item.data as { toolName?: unknown; result?: unknown; changes?: unknown } | undefined
   if (data?.toolName !== 'task') return []
   const result = parseMaybeJson(data.result)
-  const changes = isPlainObject(result) ? result.changes : undefined
+  // 失败时 result 是错误文本，清单在旁边的 changes 上
+  const changes = data.changes ?? (isPlainObject(result) ? result.changes : undefined)
   if (!Array.isArray(changes)) return []
   return changes.filter(
     (

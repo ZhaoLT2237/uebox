@@ -1003,9 +1003,11 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
 
   // 子 agent 不再向下派生，避免无限递归；主 agent 才创建 task 工具。
   // 闭包只会在 Agent 构造完之后执行，因此可以引用下面声明的 `agent`。
+  const failedTaskChanges = new Map<string, SubtaskChange[]>()
   const taskTool = ctx.isSubAgent
     ? undefined
     : (createTaskTool({
+        failedChanges: failedTaskChanges,
         getParentMessages: () => agent.state.messages,
         summarize: async (messages, signal) => {
           const result = await generateSummary(
@@ -1418,7 +1420,7 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
       // 子任务被停下、出错时 pi 只留错误文字，它已经写下的东西靠这里放回 details，界面「本轮改动」才看得见
       const failedChanges =
         hookCtx.isError && hookCtx.toolCall.name === 'task'
-          ? takeFailedSubtaskChanges(hookCtx.toolCall.id)
+          ? takeFailedSubtaskChanges(failedTaskChanges, hookCtx.toolCall.id)
           : undefined
       if (!extra.length && !archived && !failedChanges) return undefined
       return {

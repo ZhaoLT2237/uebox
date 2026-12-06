@@ -165,17 +165,17 @@ describe('changeSummary', () => {
         data: {
           toolName: 'task',
           isError: true,
-          result: {
-            changes: [
-              {
-                toolName: 'blueprint_apply_graph',
-                args: { asset_path: '/Game/BP_A' },
-                risk: 'mutating',
-                isError: false,
-                result: { undoable: false }
-              }
-            ]
-          }
+          // 失败时 result 是错误文本，清单在旁边（见 agentEventDispatcher 的 failedChanges）
+          result: '模型出错',
+          changes: [
+            {
+              toolName: 'blueprint_apply_graph',
+              args: { asset_path: '/Game/BP_A' },
+              risk: 'mutating',
+              isError: false,
+              result: { undoable: false }
+            }
+          ]
         },
         timestamp: 2
       }

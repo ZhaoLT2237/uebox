@@ -803,7 +803,17 @@ describe('McpServerHost 目标工程', () => {
         throw new Error(`连不上 ${getTargetConnectionId()}`)
       }
     }) as unknown as UnrealAgentTool<never>
-    const client = await connected([...TOOLS, openProject, engineCall])
+    const localRead = defineTool({
+      name: 'local_read',
+      namespace: 'ue.system',
+      risk: 'safe',
+      description: '测试工具 local_read',
+      input: z.object({}),
+      execute: async () => {
+        throw new Error('文件不存在')
+      }
+    }) as unknown as UnrealAgentTool<never>
+    const client = await connected([...TOOLS, openProject, engineCall, localRead])
 
     await client.callTool({ name: 'project_manage', arguments: { value: 'D:/Games/Demo' } })
     projects.splice(0, 1)
@@ -814,6 +824,11 @@ describe('McpServerHost 目标工程', () => {
     expect(text).toContain('连不上 conn-a')
     expect(text).toContain('D:/Games/Demo')
     expect(text).toContain('open_project')
+
+    // 同一个工程换了新连接回来：还没有引擎命令认回它，也不能说它断了
+    projects.push({ connectionId: 'conn-a2', projectPath: 'D:/Games/Demo', isConnected: true })
+    const unrelated = await client.callTool({ name: 'local_read', arguments: {} })
+    expect(JSON.stringify(unrelated.content)).not.toContain('没连着')
   }, 30_000)
 
   it('perCallTarget 的会话不记目标', async () => {

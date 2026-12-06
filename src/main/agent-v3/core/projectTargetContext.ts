@@ -104,8 +104,13 @@ const storage = new AsyncLocalStorage<TargetProjectStore>()
  */
 export type TargetStore = TargetProjectStore
 
+/** 会话级的那几份：它们记的是「上次选的工程」，不是这一次调用点名的工程 */
+const sessionStores = new WeakSet<TargetProjectStore>()
+
 export function createTargetStore(): TargetStore {
-  return { connectionId: undefined }
+  const store: TargetStore = { connectionId: undefined }
+  sessionStores.add(store)
+  return store
 }
 
 /** 在一份现成的目标上跑。`fn` 里切目标会写进这份对象本身 */
@@ -120,7 +125,9 @@ export function runWithTargetStore<T>(store: TargetStore, fn: () => T): T {
  */
 export function disconnectedPinnedProject(store: TargetStore): string | undefined {
   if (!store.connectionId || !store.projectPath) return undefined
-  return isLive(store.connectionId) ? undefined : store.projectPath
+  if (isLive(store.connectionId)) return undefined
+  // 同一个工程已经换了新连接重连上了：下一次引擎命令会自己认回去，不算断
+  return findByProjectPath(store.projectPath) ? undefined : store.projectPath
 }
 
 /** Host-bound identity, never supplied by tool arguments. */
@@ -331,6 +338,17 @@ export function getTargetProjectPath(): string | undefined {
   return storage.getStore()?.projectPath
 }
 
+/**
+ * 这一次调用点名的工程（CLI 的 `_meta.unrealBox`、团队绑定）。
+ *
+ * 外部 MCP 会话记住的上次 `open_project` 不算：拿通行证给绑定 B 的团队干活时，
+ * 该进 B，而不是会话上次选的 A。
+ */
+export function getCallTargetProjectPath(): string | undefined {
+  const store = storage.getStore()
+  return store && !sessionStores.has(store) ? store.projectPath : undefined
+}
+
 /*
  * 这里一度有三个函数，现在一个都不需要了：
  *
@@ -409,8 +427,11 @@ export function retargetToProject(projectPath: string): RetargetOutcome {
 
   const connectionId = findByProjectPath(projectPath)
   if (!connectionId) {
-    // 先记下来，连上之后 `getTargetConnectionId()` 自己切 —— 见 `pendingProjectPath`
-    store.pendingProjectPath = projectPath
+    // 先记下来，连上之后 `getTargetConnectionId()` 自己切 —— 见 `pendingProjectPath`。
+    // 手里的目标还连着时不记：模型被告知「没切换」，会接着用原工程；之后原工程断线重连，
+    // 该认回的是它，不能让这个记下的工程趁空接管
+    if (store.connectionId && isLive(store.connectionId)) delete store.pendingProjectPath
+    else store.pendingProjectPath = projectPath
     return { ok: false, reason: 'not-connected' }
   }
 

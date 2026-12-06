@@ -316,7 +316,9 @@ describe('task 失败时交出子任务写下的东西', () => {
   }
 
   it('子任务出错：已经记下的改动按调用 id 留给 afterToolCall 取，取一次就没了', async () => {
+    const stash = new Map<string, SubtaskChange[]>()
     const { tool } = makeTool({
+      failedChanges: stash,
       runSubAgent: vi.fn(async (input: { changes?: SubtaskChange[] }) => {
         input.changes?.push(change)
         throw new Error('模型出错')
@@ -325,12 +327,14 @@ describe('task 失败时交出子任务写下的东西', () => {
 
     await expect(tool.execute('c-fail', { prompt: 'x' })).rejects.toThrow('模型出错')
 
-    expect(takeFailedSubtaskChanges('c-fail')).toEqual([change])
-    expect(takeFailedSubtaskChanges('c-fail')).toBeUndefined()
+    expect(takeFailedSubtaskChanges(stash, 'c-fail')).toEqual([change])
+    expect(takeFailedSubtaskChanges(stash, 'c-fail')).toBeUndefined()
   })
 
   it('成功时随结果交回，不留在暂存里', async () => {
+    const stash = new Map<string, SubtaskChange[]>()
     const { tool } = makeTool({
+      failedChanges: stash,
       runSubAgent: vi.fn(async (input: { changes?: SubtaskChange[] }) => {
         input.changes?.push(change)
         return { text: '完成', messageCount: 1, changes: input.changes }
@@ -339,6 +343,6 @@ describe('task 失败时交出子任务写下的东西', () => {
 
     await tool.execute('c-ok', { prompt: 'x' })
 
-    expect(takeFailedSubtaskChanges('c-ok')).toBeUndefined()
+    expect(stash.size).toBe(0)
   })
 })

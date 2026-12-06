@@ -49,7 +49,7 @@ import {
   runWithEditorScreenshotScope
 } from '../../core/editorScreenshotScope'
 import {
-  getTargetProjectPath,
+  getCallTargetProjectPath,
   runWithTargetConnectionId,
   type TargetProjectRef
 } from '../../core/projectTargetContext'
@@ -414,7 +414,7 @@ async function startHybridHost(
     runTool: (current, fn) =>
       runWithEditorScreenshotScope(EDITOR_SCREENSHOT_DEFAULT, () =>
         runWithEditorKey(() =>
-          current.projectPath && !getTargetProjectPath()
+          current.projectPath && !getCallTargetProjectPath()
             ? runWithTargetConnectionId(externalTeamTarget(current.projectPath), fn)
             : fn()
         )
