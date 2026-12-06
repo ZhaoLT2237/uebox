@@ -44,7 +44,11 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 
-import { runWithTargetConnectionId } from '../../core/projectTargetContext'
+import {
+  runWithTargetConnectionId,
+  snapshotTarget,
+  type TargetProjectRef
+} from '../../core/projectTargetContext'
 import { readTeamSeat, runWithTeamSeat } from '../../core/team/teamSeatContext'
 import type { UnrealAgentTool } from '../../tools/defineTool'
 import { OFFLINE_UE_TOOLS } from '../../tools/toolNames'
@@ -99,6 +103,13 @@ interface Session {
   inFlight: number
   /** 会话结束时要收的尾（见 `McpSessionSetup.dispose`）。只调一次，调完清掉 */
   dispose?: () => void | Promise<void>
+  /**
+   * 这条会话选定的工程：`open_project` 切过去之后记在这里，之后不带 `_meta` 目标的调用都发往它。
+   *
+   * 不记的话，第三方客户端（Codex / Claude Code）每次调用都没有目标，两个编辑器同时在线时
+   * 一条引擎命令都发不出去，`open_project` 也切不过去（issue #96）。
+   */
+  target?: TargetProjectRef
 }
 
 export interface McpServerHostOptions {
@@ -548,9 +559,6 @@ export class McpServerHost {
     const callId = `mcp-${randomUUID()}`
 
     try {
-      // 没指定目标就**不进上下文**，保持与改动之前完全一致的行为：
-      // 旧的第三方客户端（Claude Code / Cursor）不发这个字段，
-      // 它们的调用照旧落到「恰好一个连接才回退」那条路上。
       // 客户端取消（notifications/cancelled）会触发这个 signal —— 和用户在盒子里按停止
       // 走同一条路，等待类的工具（体检里的等待、浏览器）能立刻停下
       // 工具的局部结果只取文字转成进度；图片不往进度里塞
@@ -567,7 +575,21 @@ export class McpServerHost {
       const seat = readTeamSeat(request.params._meta?.unrealBox)
       const execute = (): ReturnType<typeof tool.execute> =>
         runWithTeamSeat(seat, () => tool.execute(callId, args, signal, onUpdate))
-      const result = target ? await runWithTargetConnectionId(target, execute) : await execute()
+      // `_meta` 点名了工程（CLI）就只管这一次。没点名的（Codex / Claude Code 这类第三方客户端）
+      // 跑在这条会话自己的目标上：一开始是空的，和没有上下文一样落到「恰好一个连接才回退」；
+      // `open_project` 切过去之后记回会话，后面的调用都发往它。
+      // 只在这次调用真的改了目标时才记回去：并发的兄弟调用拿的是旧副本，别让它把新目标盖掉
+      const result = target
+        ? await runWithTargetConnectionId(target, execute)
+        : await runWithTargetConnectionId(session.target ?? {}, async () => {
+            const before = JSON.stringify(snapshotTarget())
+            try {
+              return await execute()
+            } finally {
+              const after = snapshotTarget()
+              if (JSON.stringify(after) !== before) session.target = after
+            }
+          })
 
       const structured = toStructuredContent(tool.name, result.details)
       return {

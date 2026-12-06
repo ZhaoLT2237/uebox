@@ -91,9 +91,27 @@ export interface TargetProjectRef {
    * 外部 MCP 调用、无头跑本来就没有会话，那是对的；agent 的每一轮都必须给。
    */
   sessionId?: string
+  /** 见 `TargetProjectStore.pendingProjectPath`。外部 MCP 会话跨调用带着它，见 {@link snapshotTarget} */
+  pendingProjectPath?: string
 }
 
 const storage = new AsyncLocalStorage<TargetProjectStore>()
+
+/**
+ * 当前执行流的目标，原样抄一份。
+ *
+ * 外部 MCP 会话用它：一次 `tools/call` 一个执行流，`open_project` 切过去的目标
+ * 要在调用结束时抄出来、下一次调用再带进去，不然切了等于没切（issue #96）。
+ */
+export function snapshotTarget(): TargetProjectRef | undefined {
+  const store = storage.getStore()
+  if (!store) return undefined
+  return {
+    ...(store.connectionId ? { connectionId: store.connectionId } : {}),
+    ...(store.projectPath ? { projectPath: store.projectPath } : {}),
+    ...(store.pendingProjectPath ? { pendingProjectPath: store.pendingProjectPath } : {})
+  }
+}
 
 /** Host-bound identity, never supplied by tool arguments. */
 export function getCurrentSessionId(): string | undefined {
@@ -145,6 +163,7 @@ export function runWithTargetConnectionId<T>(
     {
       connectionId: ref.connectionId,
       ...(ref.projectPath ? { projectPath: ref.projectPath } : {}),
+      ...(ref.pendingProjectPath ? { pendingProjectPath: ref.pendingProjectPath } : {}),
       ...(sessionId ? { sessionId } : {})
     },
     fn

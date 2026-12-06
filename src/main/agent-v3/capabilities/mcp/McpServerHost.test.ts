@@ -23,7 +23,7 @@ vi.mock('../../../services/project/projectManager', () => ({
   }
 }))
 
-import { getTargetConnectionId } from '../../core/projectTargetContext'
+import { getTargetConnectionId, retargetToProject } from '../../core/projectTargetContext'
 import { getMetaTeamSeat } from '../../core/team/teamSeatContext'
 import { defineTool, type ToolRisk, type UnrealAgentTool } from '../../tools/defineTool'
 import { CLI_CONTRACT_VERSION } from './externalTarget'
@@ -634,10 +634,10 @@ describe('McpServerHost 目标工程', () => {
     projects.length = 0
   })
 
-  async function connected(): Promise<Client> {
+  async function connected(tools: UnrealAgentTool<never>[] = TOOLS): Promise<Client> {
     const host = new McpServerHost()
     hosts.push(host)
-    const status = await startFetchable(host, TOOLS, {})
+    const status = await startFetchable(host, tools, {})
     const client = new Client({ name: 'test', version: '1.0.0' }, { capabilities: {} })
     clients.push(client)
     await client.connect(
@@ -737,8 +737,49 @@ describe('McpServerHost 目标工程', () => {
     const result = await callWithTarget(client, undefined)
 
     expect(result.isError).toBeFalsy()
-    // 没进上下文，所以工具读到的是 undefined，由 WebSocket 那层做单连接回退
+    // 会话还没选过工程，工具读到的是 undefined，由 WebSocket 那层做单连接回退
     expect(JSON.stringify(result.content)).toContain('目标=undefined')
+  }, 30_000)
+
+  /**
+   * issue #96：Codex 这类第三方客户端不发 `_meta`。两个工程同时在线时，
+   * `open_project` 选定的工程要记在会话上，后面的调用发往它；换一个工程再选就切过去。
+   */
+  it('不带元数据时，open_project 选定的工程在这条会话里一直有效', async () => {
+    projects.push({ connectionId: 'conn-a', projectPath: 'D:/Games/Demo', isConnected: true })
+    projects.push({ connectionId: 'conn-b', projectPath: 'D:/Games/Other', isConnected: true })
+    const openProject = defineTool({
+      name: 'project_manage',
+      namespace: 'ue.system',
+      risk: 'safe',
+      description: '测试工具 project_manage',
+      input: z.object({ value: z.string() }),
+      execute: async ({ value }) => {
+        const outcome = retargetToProject(value)
+        return { text: outcome.ok ? `切到=${outcome.connectionId}` : `没切=${outcome.reason}` }
+      }
+    }) as unknown as UnrealAgentTool<never>
+    const client = await connected([...TOOLS, openProject])
+    const health = async (): Promise<string> =>
+      JSON.stringify((await callWithTarget(client, undefined)).content)
+
+    expect(await health()).toContain('目标=undefined')
+
+    const opened = await client.callTool({
+      name: 'project_manage',
+      arguments: { value: 'D:/Games/Other/Other.uproject' }
+    })
+    expect(JSON.stringify(opened.content)).toContain('切到=conn-b')
+    expect(await health()).toContain('目标=conn-b')
+
+    await client.callTool({ name: 'project_manage', arguments: { value: 'D:/Games/Demo' } })
+    expect(await health()).toContain('目标=conn-a')
+
+    // 另一条会话不受影响
+    const other = await connected([...TOOLS, openProject])
+    expect(JSON.stringify((await callWithTarget(other, undefined)).content)).toContain(
+      '目标=undefined'
+    )
   }, 30_000)
 
   it('_meta.unrealBox.teamSeat 带进工具的执行流；不带就没有', async () => {
