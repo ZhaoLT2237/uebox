@@ -381,8 +381,8 @@ importers:
         specifier: ^4.9.1
         version: 4.9.1
       less-loader:
-        specifier: ^12.3.0
-        version: 12.3.0(less@4.9.1)(webpack@5.104.1(postcss@8.5.26))
+        specifier: ^13.1.0
+        version: 13.1.2(less@4.9.1)(webpack@5.104.1(postcss@8.5.26))
       minimatch:
         specifier: 3.1.4
         version: 3.1.4
@@ -2368,6 +2368,9 @@ packages:
 
   '@types/keyv@3.1.4':
     resolution: {integrity: sha512-BQ5aZNSCpj7D6K2ksrRCTmKRLEpnPvWDiLPfoGyhZ++8YtiK9d/3DBKPJgry359X/P1PfruyYwvnvwFjuEiEIg==}
+
+  '@types/less@3.0.8':
+    resolution: {integrity: sha512-Gjm4+H9noDJgu5EdT3rUw5MhPBag46fiOy27BefvWkNL8mlZnKnCaVVVTLKj6RYXed9b62CPKnPav9govyQDzA==}
 
   '@types/linkify-it@5.0.0':
     resolution: {integrity: sha512-sVDA58zAw4eWAffKOaQH5/5j3XeayukzDk+ewSsnv3p4yJEZHCCzMDiZM8e0OUrRvmpGZ85jf4yDHkHsgBNr9Q==}
@@ -4662,11 +4665,11 @@ packages:
     resolution: {integrity: sha512-b94GiNHQNy6JNTrt5w6zNyffMrNkXZb3KTkCZJb2V1xaEGCk093vkZ2jk3tpaeP33/OiXC+WvK9AxUebnf5nbw==}
     engines: {node: '>= 0.6.3'}
 
-  less-loader@12.3.0:
-    resolution: {integrity: sha512-0M6+uYulvYIWs52y0LqN4+QM9TqWAohYSNTo4htE8Z7Cn3G/qQMEmktfHmyJT23k+20kU9zHH2wrfFXkxNLtVw==}
-    engines: {node: '>= 18.12.0'}
+  less-loader@13.1.2:
+    resolution: {integrity: sha512-Xx81yLwWHy/rK0+VuJDGUaxc4BLcuWQ94ECSxkoy990KDvQ5p1Z0QiJGY/gv3Nf220R8YOrSoJxvPKRWh8fSFw==}
+    engines: {node: '>= 22.11.0'}
     peerDependencies:
-      '@rspack/core': 0.x || 1.x
+      '@rspack/core': 0.x || ^1.0.0 || ^2.0.0-0
       less: ^3.5.0 || ^4.0.0
       webpack: ^5.0.0
     peerDependenciesMeta:
@@ -8877,6 +8880,8 @@ snapshots:
     dependencies:
       '@types/node': 24.19.2
 
+  '@types/less@3.0.8': {}
+
   '@types/linkify-it@5.0.0': {}
 
   '@types/markdown-it@14.2.0':
@@ -11615,8 +11620,9 @@ snapshots:
     dependencies:
       readable-stream: 2.3.8
 
-  less-loader@12.3.0(less@4.9.1)(webpack@5.104.1(postcss@8.5.26)):
+  less-loader@13.1.2(less@4.9.1)(webpack@5.104.1(postcss@8.5.26)):
     dependencies:
+      '@types/less': 3.0.8
       less: 4.9.1
     optionalDependencies:
       webpack: 5.104.1(postcss@8.5.26)
