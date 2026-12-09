@@ -16,6 +16,7 @@
 #include "UObject/ObjectRedirector.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "PackageTools.h"
 #include "Editor.h"
 #include "FileHelpers.h"
@@ -1070,6 +1071,10 @@ void FUAL_ContentBrowserCommands::Handle_ImportAssets(
 	
 	// === 第三阶段：导入其他文件（标准导入流程） ===
 	TArray<UAssetImportTask*> ImportTasks;
+	// 任务对象要活到整个结果循环结束：导入后给资产改名时，RenameAssets 每次都会跑一遍完整 GC
+	// （ObjectTools::CleanupAfterSuccessfulDelete），没人引用的任务会被回收，后面再读
+	// Task->Filename / ImportedObjectPaths 就是野指针 —— 5.9 上直接崩在这里
+	TArray<TStrongObjectPtr<UAssetImportTask>> ImportTaskGuards;
 	// 体检没过、根本没递给引擎的文件。逐个记原因，最后一起回给调用方 ——
 	// 只回一句「导入失败」的话，调用方唯一能做的就是原样重试
 	TArray<TSharedPtr<FJsonValue>> RejectedFiles;
@@ -1102,6 +1107,7 @@ void FUAL_ContentBrowserCommands::Handle_ImportAssets(
 
 		// 创建导入任务
 		UAssetImportTask* Task = NewObject<UAssetImportTask>();
+		ImportTaskGuards.Emplace(Task);
 		Task->Filename = FilePath;
 		Task->DestinationPath = DestinationPath;
 		
@@ -2696,6 +2702,17 @@ void FUAL_ContentBrowserCommands::Handle_NormalizedImport(
 		return;
 	}
 	
+	// 注册表还在扫描时引擎拒绝改名（LogAssetTools: Unable To Rename While Discovering Assets），
+	// 资产会全留在原路径。这条命令是用户点的一次性导入，没指定就等扫完再做
+	if (!Payload->HasField(TEXT("on_registry_busy")))
+	{
+		Payload->SetStringField(TEXT("on_registry_busy"), TEXT("wait"));
+	}
+	if (!FUAL_RegistryReady::Ensure(Payload, RequestId))
+	{
+		return;
+	}
+
 	// 解析可选参数
 	FString TargetRoot = TEXT("/Game/Imported");
 	Payload->TryGetStringField(TEXT("target_root"), TargetRoot);
@@ -2809,6 +2826,11 @@ void FUAL_ContentBrowserCommands::Handle_NormalizedImport(
 	TArray<TSharedPtr<FJsonValue>> ImportedArray;
 	for (const FUALImportTargetInfo& Info : Session.TargetInfos)
 	{
+		// 没办成的不进 imported[]（new_path 上并没有东西），原因在 errors 里
+		if (!Info.bCountedSuccess)
+		{
+			continue;
+		}
 		TSharedPtr<FJsonObject> Item = MakeShared<FJsonObject>();
 		Item->SetStringField(TEXT("original_name"), Info.OriginalAssetName);
 		Item->SetStringField(TEXT("normalized_name"), Info.NormalizedAssetName);

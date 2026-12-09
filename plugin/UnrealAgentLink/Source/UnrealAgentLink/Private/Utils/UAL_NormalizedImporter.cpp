@@ -905,6 +905,7 @@ bool FUALNormalizedImporter::CopyFilesToTarget(FUALNormalizedImportSession& Sess
                 {
                     Session.Warnings.Add(FString::Printf(TEXT("无法删除旧文件: %s，将尝试使用现有资产"), *ActualTargetPath));
                     Session.SuccessCount++;
+                    TargetInfo.bCountedSuccess = true;
                     continue;
                 }
                 // 继续执行复制操作
@@ -913,6 +914,7 @@ bool FUALNormalizedImporter::CopyFilesToTarget(FUALNormalizedImportSession& Sess
             {
                 Session.Warnings.Add(FString::Printf(TEXT("文件已存在，将跳过: %s"), *ActualTargetPath));
                 Session.SuccessCount++; // 视为成功（已存在）
+                TargetInfo.bCountedSuccess = true;
                 continue;
             }
         }
@@ -924,6 +926,7 @@ bool FUALNormalizedImporter::CopyFilesToTarget(FUALNormalizedImportSession& Sess
             UE_LOG(LogNormalizedImport, Log, TEXT("复制成功: %s -> %s"), 
                 *TargetInfo.OriginalAssetName, *ActualTargetPath);
             Session.SuccessCount++;
+            TargetInfo.bCountedSuccess = true;
         }
         else
         {
@@ -963,29 +966,9 @@ bool FUALNormalizedImporter::SetupAssetRegistryAndResolver(FUALNormalizedImportS
         AssetRegistry.ScanFilesSynchronous(ImportedFilePaths);
     }
 
-    // 注册 PackageNameResolver
-    // 用于在加载过程中将旧包名解析为新包名
-    if (Session.RedirectMap.Num() > 0)
-    {
-        UE_LOG(LogNormalizedImport, Log, TEXT("注册 PackageNameResolver，共 %d 个重定向"), Session.RedirectMap.Num());
-
-        // 创建一个引用 Session 的闭包
-        TMap<FName, FName>* RedirectMapPtr = &Session.RedirectMap;
-
-		// 注意：UE5.3 中 PackageNameResolvers 是简单的 delegate 数组
-		// 直接使用 CoreRedirects 替代 PackageNameResolvers
-		// PackageNameResolvers 在 UE5.3 中签名不一致，使用 CoreRedirects 更可靠
-        
-        // 同时也注册 CoreRedirects，这对于 LinkerLoad 更有效
-        TArray<FCoreRedirect> PackageRedirects;
-        for (const auto& Pair : Session.RedirectMap)
-        {
-            PackageRedirects.Emplace(ECoreRedirectFlags::Type_Package, Pair.Key.ToString(), Pair.Value.ToString());
-        }
-        FCoreRedirects::AddRedirectList(PackageRedirects, TEXT("UAL_NormalizedImporter"));
-        
-        Session.ResolverIndex = INDEX_NONE; // PackageNameResolvers 不再使用，索引设为无效
-    }
+    // 这里不注册「旧包名 -> 新包名」的 CoreRedirects。文件此刻躺在旧路径上，下一步要按旧包名
+    // 加载它；重定向一挂，LoadPackage(旧名) 就被指到还不存在的新路径，加载失败，资产一个都
+    // 搬不走（5.9 真机验到）。包之间的引用由 RenameAssets 搬的时候改写，用不着重定向
 
     return true;
 #else
@@ -1009,9 +992,31 @@ bool FUALNormalizedImporter::LoadAndFixReferences(FUALNormalizedImportSession& S
 
     // 收集需要重命名的资产
     TArray<FAssetRenameData> RenameData;
+    // 要搬走的资产。它们的包在改名之后才记进 PackagesToSave：RenameAssets 会把搬空的旧包
+    // 卸载并 GC 掉，改名前记下的 UPackage* 之后就是野指针
+    // 下标对应 Session.TargetInfos，改名后逐个核对有没有真到新位置
+    TArray<TPair<int32, TWeakObjectPtr<UObject>>> MovedAssets;
 
-    for (FUALImportTargetInfo& TargetInfo : Session.TargetInfos)
+    // 已经记了成功、后来发现没办成的，改记为失败
+    auto MarkFailed = [&Session](FUALImportTargetInfo& Info, const FString& Reason)
     {
+        Session.Errors.Add(Reason);
+        if (Info.bCountedSuccess)
+        {
+            Info.bCountedSuccess = false;
+            Session.SuccessCount--;
+            Session.FailedCount++;
+        }
+    };
+
+    for (int32 TargetIndex = 0; TargetIndex < Session.TargetInfos.Num(); ++TargetIndex)
+    {
+        FUALImportTargetInfo& TargetInfo = Session.TargetInfos[TargetIndex];
+        if (!TargetInfo.bCountedSuccess)
+        {
+            // 复制阶段就没成，已经记过失败
+            continue;
+        }
         // 加载资产（此时文件在原路径位置，内部包名与外部路径一致）
         FString OldPackageName = TargetInfo.OldPackageName.ToString();
         FString NewPackageName = TargetInfo.NewPackageName.ToString();
@@ -1064,11 +1069,11 @@ bool FUALNormalizedImporter::LoadAndFixReferences(FUALNormalizedImportSession& S
                     
 					// 使用 TWeakObjectPtr<UObject> 构造函数，兼容所有 UE5 版本
 					RenameData.Add(FAssetRenameData(MainAsset, NewPath, NewAssetName));
-                    Session.PackagesToSave.Add(Package);
+                    MovedAssets.Emplace(TargetIndex, MainAsset);
                 }
                 else
                 {
-                    Session.Warnings.Add(FString::Printf(TEXT("未找到主资产: %s"), *OldPackageName));
+                    MarkFailed(TargetInfo, FString::Printf(TEXT("未找到主资产，没有移动: %s"), *OldPackageName));
                 }
             }
             else
@@ -1079,7 +1084,15 @@ bool FUALNormalizedImporter::LoadAndFixReferences(FUALNormalizedImportSession& S
         }
         else
         {
-            Session.Warnings.Add(FString::Printf(TEXT("无法加载包: %s"), *OldPackageName));
+            if (TargetInfo.OldPackageName.IsNone())
+            {
+                // 推不出原包名的文件是直接复制到目标位置的，没有「搬」这一步
+                Session.Warnings.Add(FString::Printf(TEXT("无法加载包: %s"), *NewPackageName));
+            }
+            else
+            {
+                MarkFailed(TargetInfo, FString::Printf(TEXT("无法加载包，没有移动: %s"), *OldPackageName));
+            }
         }
     }
 
@@ -1092,6 +1105,24 @@ bool FUALNormalizedImporter::LoadAndFixReferences(FUALNormalizedImportSession& S
         if (!bSuccess)
         {
             Session.Warnings.Add(TEXT("部分资产移动失败，请检查 UE 输出日志"));
+        }
+    }
+
+    // 改名后从资产本身取它现在所在的包（搬成了是新包，没搬成还是旧包）
+    for (const TPair<int32, TWeakObjectPtr<UObject>>& Moved : MovedAssets)
+    {
+        FUALImportTargetInfo& TargetInfo = Session.TargetInfos[Moved.Key];
+        UObject* Asset = Moved.Value.Get();
+        if (Asset)
+        {
+            Session.PackagesToSave.AddUnique(Asset->GetOutermost());
+        }
+        // RenameAssets 的返回值是整批一个 bool，逐个看资产现在在哪个包里
+        if (!Asset || Asset->GetOutermost()->GetFName() != TargetInfo.NewPackageName)
+        {
+            MarkFailed(TargetInfo, FString::Printf(TEXT("资产没有移动到 %s，仍在 %s"),
+                *TargetInfo.NewPackageName.ToString(),
+                Asset ? *Asset->GetOutermost()->GetName() : *TargetInfo.OldPackageName.ToString()));
         }
     }
 
@@ -1172,17 +1203,6 @@ bool FUALNormalizedImporter::SaveAndCleanup(FUALNormalizedImportSession& Session
 
 void FUALNormalizedImporter::CleanupResolver(FUALNormalizedImportSession& Session)
 {
-    if (Session.RedirectMap.Num() > 0)
-    {
-        UE_LOG(LogNormalizedImport, Log, TEXT("清理 CoreRedirects"));
-        TArray<FCoreRedirect> PackageRedirects;
-        for (const auto& Pair : Session.RedirectMap)
-        {
-            PackageRedirects.Emplace(ECoreRedirectFlags::Type_Package, Pair.Key.ToString(), Pair.Value.ToString());
-        }
-        FCoreRedirects::RemoveRedirectList(PackageRedirects, TEXT("UAL_NormalizedImporter"));
-    }
-
     if (Session.ResolverIndex != INDEX_NONE)
     {
         UE_LOG(LogNormalizedImport, Log, TEXT("清理 PackageNameResolver"));

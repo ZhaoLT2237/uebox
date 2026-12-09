@@ -37,6 +37,9 @@ struct FUALImportTargetInfo
      * 例如：对于路径 /Game/VikingPack/Textures/T_Wood.uasset，这里存储 "VikingPack"
      */
     FString SourceFolderName;
+
+    /** 这一条是否已计入 SuccessCount。后面发现没办成（加载不了、没搬过去）时据此改记为失败 */
+    bool bCountedSuccess = false;
 };
 
 /**
