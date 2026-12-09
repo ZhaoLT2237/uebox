@@ -98,7 +98,7 @@ afterEach(() => {
 })
 
 describe('hook 拦下的调用计入熔断', () => {
-  it('同一组参数被 hook 拦到上限后由熔断接手，不再跑 hook', async () => {
+  it('同一组参数被 hook 拦到上限后，回给模型的是熔断那句', async () => {
     const { agent } = await createUnrealAgent({
       sessionId: 'hook-breaker',
       ueConnected: true,
@@ -114,13 +114,41 @@ describe('hook 拦下的调用计入熔断', () => {
     await agent.prompt('改材质')
 
     expect(write).not.toHaveBeenCalled()
-    expect(runHook).toHaveBeenCalledTimes(MAX_IDENTICAL_FAILURES)
+    expect(runHook).toHaveBeenCalledTimes(attempts)
     const results = agent.state.messages
       .filter((m) => m.role === 'toolResult')
       .map((m) => JSON.stringify(m.content))
     expect(results).toHaveLength(attempts)
     expect(results[0]).toContain('这个目录不许写')
     expect(results[MAX_IDENTICAL_FAILURES]).toContain('不要再用这组参数重试')
+  })
+
+  it('被 hook 拦到上限之后，用户改好规则，同一个调用照常执行', async () => {
+    const { agent } = await createUnrealAgent({
+      sessionId: 'hook-fixed',
+      ueConnected: true,
+      skills: []
+    })
+    const attempts = MAX_IDENTICAL_FAILURES + 1
+    faux.setResponses([
+      ...Array.from({ length: attempts }, (_, i) =>
+        fauxAssistantMessage([fauxToolCall('write_state', { path: '/Game/A' }, { id: `w${i}` })])
+      ),
+      fauxAssistantMessage('done')
+    ])
+    // 拦到上限之后，用户把误拦的规则改掉了
+    runHook.mockImplementation(async () => ({
+      exitCode: runHook.mock.calls.length <= MAX_IDENTICAL_FAILURES ? 2 : 0,
+      stdout: '',
+      stderr: '这个目录不许写',
+      timedOut: false,
+      aborted: false,
+      truncated: false
+    }))
+    await agent.prompt('改材质')
+
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(write.mock.calls[0]?.[0]).toEqual({ path: '/Game/A' })
   })
 
   it('执行失败到上限的那组参数，hook 改掉之后照常执行', async () => {

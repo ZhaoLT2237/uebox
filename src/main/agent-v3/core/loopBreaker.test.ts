@@ -212,15 +212,20 @@ describe('createLoopBreaker —— 世界变了就清账', () => {
 })
 
 describe('被 hook 拦下的调用', () => {
-  it('pi 不为它调 afterToolCall，拦下时当场记失败，拦到上限熔断接手', () => {
+  it('pi 不为它调 afterToolCall，拦下时当场记一次，拦到上限 deniedOut 接手', () => {
     const b = createLoopBreaker()
-    const ctx = { toolCall: { name: 'ue_save' }, args: { scope: 'all' } }
+    const ctx = { toolCall: { name: 'ue_save' }, args: { scope: 'all' } } as unknown as Parameters<
+      typeof b.blocked
+    >[0]
     for (let i = 0; i < MAX_IDENTICAL_FAILURES; i++) {
-      expect(before(b, 'ue_save', ctx.args)).toBeUndefined()
-      b.blocked(ctx as unknown as Parameters<typeof b.blocked>[0])
+      expect(b.deniedOut(ctx)).toBeUndefined()
+      b.blocked(ctx)
     }
-    expect(before(b, 'ue_save', ctx.args)?.block).toBe(true)
+    expect(b.deniedOut(ctx)?.block).toBe(true)
+    // 不进执行失败的账：hook 改好规则放行之后，这组参数照常执行
+    expect(before(b, 'ue_save', { scope: 'all' })).toBeUndefined()
     // 换了参数就是另一回事
-    expect(before(b, 'ue_save', { scope: 'touched' })).toBeUndefined()
+    const other = { ...ctx, args: { scope: 'touched' } } as typeof ctx
+    expect(b.deniedOut(other)).toBeUndefined()
   })
 })

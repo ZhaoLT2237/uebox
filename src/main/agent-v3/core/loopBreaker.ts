@@ -89,13 +89,13 @@ export interface LoopBreaker {
   before: (ctx: BeforeToolCallContext) => BeforeToolCallResult | undefined
   after: (ctx: AfterToolCallContext) => void
   /**
-   * 这次调用在执行前被拦下了（hook 拒绝）。pi 不会为它调 `afterToolCall`，
-   * 所以在拦下的地方当场记一次失败：同一组参数被拦到上限，熔断接手，模型就不会一直撞同一条规则
+   * 这次调用在执行前被 hook 拦下了。pi 不会为它调 `afterToolCall`，所以在拦下的地方当场记一次。
+   * 只记进 hook 拦下的账，不进执行失败的账：用户改好 hook 规则后，同一个调用要能照常执行
    */
   blocked: (ctx: BeforeToolCallContext) => void
   /**
-   * 只看被 hook 拦下的次数。进 hook 之前问它：同一组参数被 hook 拦到上限就不再跑 hook，
-   * 熔断接手。执行失败的次数这里不算 —— 那组参数 hook 还可能改掉，改完的才交给 before
+   * 只看被 hook 拦下的次数。hook 又拦下时问它：同一组参数被拦到上限，就把 hook 的理由换成
+   * 熔断那句「别再重试」
    */
   deniedOut: (ctx: BeforeToolCallContext) => BeforeToolCallResult | undefined
 }
@@ -111,7 +111,7 @@ export function createLoopBreaker(
   deps: LoopBreakerDeps = {}
 ): LoopBreaker {
   const failures = new Map<string, number>()
-  /** failures 里被 hook 拦下的那部分，见 deniedOut */
+  /** 被 hook 拦下的次数，见 deniedOut */
   const denied = new Map<string, number>()
   const limitFor = (toolName: string): number =>
     VOLATILE_TOOLS.has(toolName) ? Math.max(limit, MAX_VOLATILE_FAILURES) : limit
@@ -160,7 +160,6 @@ export function createLoopBreaker(
 
     blocked(ctx) {
       const key = callKey(ctx.toolCall.name, ctx.args)
-      failures.set(key, (failures.get(key) ?? 0) + 1)
       denied.set(key, (denied.get(key) ?? 0) + 1)
     },
 
