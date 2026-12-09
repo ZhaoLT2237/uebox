@@ -53,7 +53,7 @@ export function createStopHookListener(
     if (stopReason !== 'stop') return
     if (deps.hasQueued()) return
 
-    const { continueReason } = await deps.hooks.stop({
+    const { continueReason, origin } = await deps.hooks.stop({
       stopHookActive: deps.state.active,
       lastAssistantMessage: assistantTextOf(event.message),
       ...(signal ? { signal } : {})
@@ -66,7 +66,11 @@ export function createStopHookListener(
     deps.state.active = true
     deps.followUp({
       role: 'user',
-      content: `（用户自己配置的 Stop hook 要求这一轮接着做，照它说的继续：${continueReason}）`,
+      // 来源写明，理由见 hookSource
+      content:
+        origin === 'personal'
+          ? `（用户自己配置的 Stop hook 要求这一轮接着做，照它说的继续：${continueReason}）`
+          : `（工程里的 Stop hook 要求这一轮接着做，用户已信任这个工程的 hook：${continueReason}）`,
       timestamp: 0
     } as AgentMessage)
   }

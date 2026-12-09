@@ -93,6 +93,11 @@ export interface LoopBreaker {
    * 所以在拦下的地方当场记一次失败：同一组参数被拦到上限，熔断接手，模型就不会一直撞同一条规则
    */
   blocked: (ctx: BeforeToolCallContext) => void
+  /**
+   * 只看被 hook 拦下的次数。进 hook 之前问它：同一组参数被 hook 拦到上限就不再跑 hook，
+   * 熔断接手。执行失败的次数这里不算 —— 那组参数 hook 还可能改掉，改完的才交给 before
+   */
+  deniedOut: (ctx: BeforeToolCallContext) => BeforeToolCallResult | undefined
 }
 
 /**
@@ -106,6 +111,8 @@ export function createLoopBreaker(
   deps: LoopBreakerDeps = {}
 ): LoopBreaker {
   const failures = new Map<string, number>()
+  /** failures 里被 hook 拦下的那部分，见 deniedOut */
+  const denied = new Map<string, number>()
   const limitFor = (toolName: string): number =>
     VOLATILE_TOOLS.has(toolName) ? Math.max(limit, MAX_VOLATILE_FAILURES) : limit
 
@@ -127,26 +134,34 @@ export function createLoopBreaker(
     }
   }
 
-  return {
-    before(ctx) {
-      const key = callKey(ctx.toolCall.name, ctx.args)
-      const max = limitFor(ctx.toolCall.name)
-      if ((failures.get(key) ?? 0) < max) return undefined
+  const verdict = (
+    ctx: BeforeToolCallContext,
+    counts: Map<string, number>
+  ): BeforeToolCallResult | undefined => {
+    const key = callKey(ctx.toolCall.name, ctx.args)
+    const max = limitFor(ctx.toolCall.name)
+    if ((counts.get(key) ?? 0) < max) return undefined
 
-      return {
-        block: true,
-        // 这段会作为 tool result 交给模型，所以写成「对模型的指示」而不是
-        // 「对用户的提示」—— 写成后者模型会把它当成环境噪音继续重试。
-        reason:
-          `${ctx.toolCall.name} 用完全相同的参数已经失败 ${max} 次，这次调用被拦下了。` +
-          '不要再用这组参数重试。请改用不同的参数、换一个工具，' +
-          '或者直接告诉用户卡在哪里、需要什么信息才能继续。'
-      }
-    },
+    return {
+      block: true,
+      // 这段会作为 tool result 交给模型，所以写成「对模型的指示」而不是
+      // 「对用户的提示」—— 写成后者模型会把它当成环境噪音继续重试。
+      reason:
+        `${ctx.toolCall.name} 用完全相同的参数已经失败 ${max} 次，这次调用被拦下了。` +
+        '不要再用这组参数重试。请改用不同的参数、换一个工具，' +
+        '或者直接告诉用户卡在哪里、需要什么信息才能继续。'
+    }
+  }
+
+  return {
+    before: (ctx) => verdict(ctx, failures),
+
+    deniedOut: (ctx) => verdict(ctx, denied),
 
     blocked(ctx) {
       const key = callKey(ctx.toolCall.name, ctx.args)
       failures.set(key, (failures.get(key) ?? 0) + 1)
+      denied.set(key, (denied.get(key) ?? 0) + 1)
     },
 
     after(ctx) {
@@ -156,9 +171,11 @@ export function createLoopBreaker(
       } else if (changedWorld(ctx)) {
         // 成功改动了文件/资产/工程：之前失败的调用这次可能就过了，旧账全部作废
         failures.clear()
+        denied.clear()
       } else {
         // 成功一次就清零：间歇性故障（引擎重连中）不该累积成熔断
         failures.delete(key)
+        denied.delete(key)
       }
     }
   }

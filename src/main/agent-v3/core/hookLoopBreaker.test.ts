@@ -1,8 +1,8 @@
 /** @vitest-environment node */
-import { mkdtempSync, writeFileSync } from 'fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createModels } from '@earendil-works/pi-ai'
 import {
   fauxAssistantMessage,
@@ -43,7 +43,9 @@ import { MAX_IDENTICAL_FAILURES } from './loopBreaker'
 const faux = fauxProvider({ tokensPerSecond: 100000 })
 const models = createModels()
 models.setProvider(faux.provider)
-const write = vi.fn(async () => ({ text: 'written' }))
+const write = vi.fn<(args: { path: string }) => Promise<{ text: string }>>(async () => ({
+  text: 'written'
+}))
 
 beforeEach(() => {
   userData.dir = mkdtempSync(join(tmpdir(), 'hook-breaker-'))
@@ -91,6 +93,10 @@ beforeEach(() => {
   })
 })
 
+afterEach(() => {
+  rmSync(userData.dir, { recursive: true, force: true })
+})
+
 describe('hook 拦下的调用计入熔断', () => {
   it('同一组参数被 hook 拦到上限后由熔断接手，不再跑 hook', async () => {
     const { agent } = await createUnrealAgent({
@@ -115,5 +121,45 @@ describe('hook 拦下的调用计入熔断', () => {
     expect(results).toHaveLength(attempts)
     expect(results[0]).toContain('这个目录不许写')
     expect(results[MAX_IDENTICAL_FAILURES]).toContain('不要再用这组参数重试')
+  })
+
+  it('执行失败到上限的那组参数，hook 改掉之后照常执行', async () => {
+    const hookOk = { stdout: '', stderr: '', timedOut: false, aborted: false, truncated: false }
+    runHook.mockReset()
+    runHook.mockResolvedValue({ ...hookOk, exitCode: 0 })
+    write.mockImplementation(async (args: { path: string }) => {
+      if (args.path === '/Game/A') throw new Error('A 写不进去')
+      return { text: 'written' }
+    })
+    const { agent } = await createUnrealAgent({
+      sessionId: 'hook-rewrite',
+      ueConnected: true,
+      skills: []
+    })
+    faux.setResponses([
+      ...Array.from({ length: MAX_IDENTICAL_FAILURES + 1 }, (_, i) =>
+        fauxAssistantMessage([fauxToolCall('write_state', { path: '/Game/A' }, { id: `w${i}` })])
+      ),
+      fauxAssistantMessage('done')
+    ])
+    // A 失败到上限之后，用户加了一个把 A 改成 B 的 hook
+    runHook.mockImplementation(async () =>
+      write.mock.calls.length < MAX_IDENTICAL_FAILURES
+        ? { ...hookOk, exitCode: 0 }
+        : {
+            ...hookOk,
+            exitCode: 0,
+            stdout: JSON.stringify({
+              hookSpecificOutput: {
+                hookEventName: 'PreToolUse',
+                updatedInput: { path: '/Game/B' }
+              }
+            })
+          }
+    )
+    await agent.prompt('改材质')
+
+    expect(write).toHaveBeenCalledTimes(MAX_IDENTICAL_FAILURES + 1)
+    expect(write.mock.calls.at(-1)?.[0]).toEqual({ path: '/Game/B' })
   })
 })

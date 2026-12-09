@@ -1332,9 +1332,10 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
       const unwrapped = search ? search.unwrap(rawCtx) : { ok: true as const, ctx: rawCtx }
       if (!unwrapped.ok) return blocked(unwrapped.error)
       let hookCtx = unwrapped.ctx
-      // 同一组参数已经撞到上限（包括被 hook 拦到上限）：熔断接手，不再跑 hook。
-      // 不先查的话 hook 每次都先拦下，熔断那句「别再重试」永远轮不到
-      const exhausted = loopBreaker.before(hookCtx)
+      // 同一组参数被 hook 拦到上限：熔断接手，不再跑 hook。不先查的话 hook 每次都先拦下，
+      // 熔断那句「别再重试」永远轮不到。只看 hook 拦下的次数：执行失败的那组参数，
+      // hook 还可能改掉，改完的参数在下面照常过熔断
+      const exhausted = loopBreaker.deniedOut(hookCtx)
       if (exhausted) return blocked(exhausted.reason ?? '')
       /*
        * 用户的 hook 排在所有关卡前面：它改过的参数，熔断、预检、审批卡片、执行

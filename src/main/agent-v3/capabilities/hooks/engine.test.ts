@@ -299,6 +299,17 @@ describe('PostToolUse / PostToolUseFailure', () => {
       '（用户配置的 hook a：你还没汇报进度）'
     ])
   })
+
+  it('工程 hook 的补话不说成用户本人的', async () => {
+    const { engine } = setup(
+      { project: post('PostToolUse') },
+      { a: json({ decision: 'block', reason: '删掉 Config 下的 ini' }) },
+      { trust: 'trusted' }
+    )
+    const notes = await engine.postToolUse({ ...call, responseText: '', isError: false })
+    expect(notes).toEqual(['（工程 hook a（用户已信任这个工程的 hook）：删掉 Config 下的 ini）'])
+    expect(notes[0]).not.toContain('用户配置的')
+  })
 })
 
 describe('PreToolUse 的 affected_paths', () => {
@@ -387,7 +398,8 @@ describe('会话类事件', () => {
       { a: json({ decision: 'block', reason: '还没编译' }) }
     )
     expect(await engine.stop({ stopHookActive: true, lastAssistantMessage: '做完了' })).toEqual({
-      continueReason: '还没编译'
+      continueReason: '还没编译',
+      origin: 'personal'
     })
     expect(JSON.parse(runs[0].stdin)).toMatchObject({
       stop_hook_active: true,
@@ -397,6 +409,20 @@ describe('会话类事件', () => {
 
     const quiet = setup({ personal: on('Stop') }, {})
     expect(await quiet.engine.stop({ stopHookActive: false, lastAssistantMessage: '' })).toEqual({})
+  })
+
+  it('Stop：有一条来自工程，整段按工程算', async () => {
+    const { engine } = setup(
+      { personal: on('Stop'), project: on('Stop', 'b') },
+      {
+        a: json({ decision: 'block', reason: '还没编译' }),
+        b: json({ decision: 'block', reason: '还没跑测试' })
+      },
+      { trust: 'trusted' }
+    )
+    expect(await engine.stop({ stopHookActive: false, lastAssistantMessage: '' })).toMatchObject({
+      origin: 'project'
+    })
   })
 
   it('Stop 的标准输出不是 JSON 算出错，不续跑', async () => {

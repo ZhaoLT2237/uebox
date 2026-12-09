@@ -221,7 +221,18 @@ export interface HookEngine {
     stopHookActive: boolean
     lastAssistantMessage: string
     signal?: AbortSignal
-  }) => Promise<{ continueReason?: string }>
+  }) => Promise<{ continueReason?: string; origin?: HookOrigin }>
+}
+
+/**
+ * 补话里怎么称呼这条 hook。只写「hook」时模型会当成来路不明的注入、拒绝照做
+ * （真机验收时 deepseek 就这样），所以写明来源；但工程 hook 跟着仓库来、输出里可能
+ * 夹着文件内容，不能说成用户本人的话。
+ */
+export function hookSource(origin: HookOrigin, label: string): string {
+  return origin === 'personal'
+    ? `用户配置的 hook ${label}`
+    : `工程 hook ${label}（用户已信任这个工程的 hook）`
 }
 
 /** hook 补的一段话，标明来自哪个 hook */
@@ -472,10 +483,8 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
         if (!said) continue
         const context = clip(said, HOOK_CONTEXT_LIMIT)
         report({ ...base, kind: 'context', detail: clip(context.text, 300).text })
-        // 标明来源：这是用户自己配的规则，不是工具输出里夹带的话。只写「hook」时
-        // 模型会当成来路不明的注入，拒绝照做（真机验收时 deepseek 就这样）
         notes.push(
-          `（用户配置的 hook ${hook.label}：${context.text}${context.truncated ? '…（已截断）' : ''}）`
+          `（${hookSource(hook.origin, hook.label)}：${context.text}${context.truncated ? '…（已截断）' : ''}）`
         )
       }
       return notes
@@ -528,16 +537,23 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
       )
       const { blocks } = collect('Stop', readings)
       if (!blocks.length) return {}
+      const origins: HookOrigin[] = []
       for (const block of blocks) {
+        const origin = readings.find((reading) => reading.hook.label === block.label)!.hook.origin
+        origins.push(origin)
         report({
           event: 'Stop',
           label: block.label,
-          origin: readings.find((reading) => reading.hook.label === block.label)!.hook.origin,
+          origin,
           kind: 'continue',
           detail: block.reason
         })
       }
-      return { continueReason: blocks.map((block) => block.reason).join('\n') }
+      return {
+        continueReason: blocks.map((block) => block.reason).join('\n'),
+        // 有一条来自工程，整段就按工程的说法：不能把仓库里的话混进「用户本人的」里
+        origin: origins.every((origin) => origin === 'personal') ? 'personal' : 'project'
+      }
     }
   }
 }

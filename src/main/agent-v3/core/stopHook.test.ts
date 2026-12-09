@@ -82,3 +82,22 @@ describe('createStopHookListener', () => {
     expect(followUp).not.toHaveBeenCalled()
   })
 })
+
+describe('续跑消息写明来源', () => {
+  const contentOf = async (origin: 'personal' | 'project'): Promise<string> => {
+    const { listener, stop, followUp } = setup('还没编译')
+    stop.mockResolvedValue({ continueReason: '还没编译', origin })
+    await listener(turnEnd('stop'))
+    return String((followUp.mock.calls[0][0] as { content: unknown }).content)
+  }
+
+  it('个人 hook：说明是用户自己配的，照它说的继续', async () => {
+    expect(await contentOf('personal')).toContain('用户自己配置的 Stop hook')
+  })
+
+  it('工程 hook：不说成用户本人的要求', async () => {
+    const content = await contentOf('project')
+    expect(content).toContain('工程里的 Stop hook')
+    expect(content).not.toContain('用户自己配置')
+  })
+})
