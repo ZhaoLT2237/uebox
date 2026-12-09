@@ -472,9 +472,10 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
         if (!said) continue
         const context = clip(said, HOOK_CONTEXT_LIMIT)
         report({ ...base, kind: 'context', detail: clip(context.text, 300).text })
-        // 标明来源：模型分得清这是宿主规则，不是用户改了要求
+        // 标明来源：这是用户自己配的规则，不是工具输出里夹带的话。只写「hook」时
+        // 模型会当成来路不明的注入，拒绝照做（真机验收时 deepseek 就这样）
         notes.push(
-          `（hook ${hook.label}：${context.text}${context.truncated ? '…（已截断）' : ''}）`
+          `（用户配置的 hook ${hook.label}：${context.text}${context.truncated ? '…（已截断）' : ''}）`
         )
       }
       return notes

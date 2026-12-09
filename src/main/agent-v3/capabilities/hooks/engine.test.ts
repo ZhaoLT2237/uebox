@@ -265,7 +265,7 @@ describe('PostToolUse / PostToolUseFailure', () => {
       responseText: '已保存 3 个包',
       isError: false
     })
-    expect(notes).toEqual(['（hook a：编译通过）'])
+    expect(notes).toEqual(['（用户配置的 hook a：编译通过）'])
     expect(JSON.parse(runs[0].stdin).tool_response).toEqual({
       text: '已保存 3 个包',
       truncated: false
@@ -283,7 +283,7 @@ describe('PostToolUse / PostToolUseFailure', () => {
     expect(runs).toHaveLength(0)
 
     const notes = await engine.postToolUse({ ...call, responseText: '文件只读', isError: true })
-    expect(notes).toEqual(['（hook a：换个路径再试）'])
+    expect(notes).toEqual(['（用户配置的 hook a：换个路径再试）'])
     expect(JSON.parse(runs[0].stdin)).toMatchObject({
       hook_event_name: 'PostToolUseFailure',
       error: '文件只读'
@@ -296,7 +296,7 @@ describe('PostToolUse / PostToolUseFailure', () => {
       { a: json({ decision: 'block', reason: '你还没汇报进度' }) }
     )
     expect(await engine.postToolUse({ ...call, responseText: '', isError: false })).toEqual([
-      '（hook a：你还没汇报进度）'
+      '（用户配置的 hook a：你还没汇报进度）'
     ])
   })
 })

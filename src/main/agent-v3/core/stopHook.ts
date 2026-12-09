@@ -66,7 +66,7 @@ export function createStopHookListener(
     deps.state.active = true
     deps.followUp({
       role: 'user',
-      content: `（hook 要求继续，这不是用户的新消息：${continueReason}）`,
+      content: `（用户自己配置的 Stop hook 要求这一轮接着做，照它说的继续：${continueReason}）`,
       timestamp: 0
     } as AgentMessage)
   }
