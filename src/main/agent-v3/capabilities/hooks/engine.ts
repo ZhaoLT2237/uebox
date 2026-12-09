@@ -235,6 +235,16 @@ export function hookSource(origin: HookOrigin, label: string): string {
     : `工程 hook ${label}（用户已信任这个工程的 hook）`
 }
 
+/**
+ * 一条要拦下（或要续跑）的 hook。来源随 hook 记下：个人和工程可能各有一个同名脚本，
+ * 事后按显示名反查会认错
+ */
+interface HookBlock {
+  label: string
+  origin: HookOrigin
+  reason: string
+}
+
 /** hook 补的一段话，标明来自哪个 hook */
 export interface HookContext {
   label: string
@@ -348,20 +358,26 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
   function collect(
     event: HookEvent,
     readings: HookReading[]
-  ): { contexts: HookContext[]; blocks: Array<{ label: string; reason: string }> } {
+  ): { contexts: HookContext[]; blocks: HookBlock[] } {
     const contexts: HookContext[] = []
-    const blocks: Array<{ label: string; reason: string }> = []
+    const blocks: HookBlock[] = []
     for (const reading of readings) {
       const { hook } = reading
       const base = { event, label: hook.label, origin: hook.origin }
       if (reading.error) {
         report({ ...base, kind: 'error', detail: reading.error })
         if (hook.failClosed) {
-          blocks.push({ label: hook.label, reason: `hook ${hook.label} 出错：${reading.error}` })
+          blocks.push({
+            label: hook.label,
+            origin: hook.origin,
+            reason: `hook ${hook.label} 出错：${reading.error}`
+          })
         }
         continue
       }
-      if (reading.block) blocks.push({ label: hook.label, reason: reading.block })
+      if (reading.block) {
+        blocks.push({ label: hook.label, origin: hook.origin, reason: reading.block })
+      }
       if (reading.context) {
         const context = clip(reading.context, HOOK_CONTEXT_LIMIT)
         contexts.push({ label: hook.label, text: context.text })
@@ -497,7 +513,7 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
         report({
           event: 'UserPromptSubmit',
           label: block.label,
-          origin: readings.find((reading) => reading.hook.label === block.label)!.hook.origin,
+          origin: block.origin,
           kind: 'deny',
           detail: block.reason
         })
@@ -520,7 +536,7 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
         report({
           event: 'SessionStart',
           label: block.label,
-          origin: readings.find((reading) => reading.hook.label === block.label)!.hook.origin,
+          origin: block.origin,
           kind: 'error',
           detail: block.reason
         })
@@ -537,14 +553,11 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
       )
       const { blocks } = collect('Stop', readings)
       if (!blocks.length) return {}
-      const origins: HookOrigin[] = []
       for (const block of blocks) {
-        const origin = readings.find((reading) => reading.hook.label === block.label)!.hook.origin
-        origins.push(origin)
         report({
           event: 'Stop',
           label: block.label,
-          origin,
+          origin: block.origin,
           kind: 'continue',
           detail: block.reason
         })
@@ -552,7 +565,7 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
       return {
         continueReason: blocks.map((block) => block.reason).join('\n'),
         // 有一条来自工程，整段就按工程的说法：不能把仓库里的话混进「用户本人的」里
-        origin: origins.every((origin) => origin === 'personal') ? 'personal' : 'project'
+        origin: blocks.every((block) => block.origin === 'personal') ? 'personal' : 'project'
       }
     }
   }

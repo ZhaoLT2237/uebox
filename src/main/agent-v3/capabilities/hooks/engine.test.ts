@@ -425,6 +425,21 @@ describe('会话类事件', () => {
     })
   })
 
+  it('Stop：个人和工程有同名脚本、只有工程的要续跑，算工程的', async () => {
+    const { engine } = setup(
+      { personal: on('Stop', 'python check.py'), project: on('Stop', 'python .uebox/check.py') },
+      {
+        'python check.py': () => ({}),
+        'python .uebox/check.py': json({ decision: 'block', reason: '还没跑测试' })
+      },
+      { trust: 'trusted' }
+    )
+    expect(await engine.stop({ stopHookActive: false, lastAssistantMessage: '' })).toEqual({
+      continueReason: '还没跑测试',
+      origin: 'project'
+    })
+  })
+
   it('Stop 的标准输出不是 JSON 算出错，不续跑', async () => {
     const { engine, activities } = setup(
       { personal: on('Stop') },
