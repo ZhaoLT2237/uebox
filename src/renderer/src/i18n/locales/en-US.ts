@@ -3340,6 +3340,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         'This chat still has a run in progress. Wait for it to finish, or just type what you want changed.',
       modelNotConfigured:
         'No AI model is available. Add a provider and choose a default model in Preferences → Models.',
+      promptTooLarge:
+        "This message is longer than the current model accepts in one request, so it wasn't sent. Shorten it, or save the long text as a file and attach it.",
       resume: 'Try again',
       resumeProgress: 'Resuming from where it stopped…',
       resumeFailed: "Couldn't resume: {reason}",
@@ -6488,6 +6490,10 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       'This message was sent from "{snapshotProject}", but the current turn is working in "{runProject}". It wasn\'t added and is back in the input box.',
     steerProjectMismatchQueued:
       'This message was sent from "{snapshotProject}", but the current turn is working in "{runProject}". It will run on "{snapshotProject}" after this turn finishes.',
+    steerTooLargeRestored:
+      "This message is longer than the current model accepts in one request, so it wasn't added. It's back in the input box.",
+    steerTooLargeQueued:
+      "This message is longer than the current model accepts in one request, so it wasn't added. It's still in the queue.",
     steerNoProjectRestored:
       'This message was sent from "{snapshotProject}", but the current turn isn\'t connected to a project. It wasn\'t added and is back in the input box.',
     steerNoProjectQueued:
