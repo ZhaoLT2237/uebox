@@ -3116,6 +3116,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       context: 'Context',
       compact: 'Compact context',
       compacting: 'Compacting…',
+      freshContext: 'Clear context',
       agentMode: 'Agent Mode'
     },
     quickLogin: {
@@ -5337,6 +5338,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         k1: 'Faster generation for quick previews',
         k2: 'Balances quality and speed',
         k4: 'High detail, ideal for final output',
+        k8: 'Maximum detail, slowest to generate',
         auto: 'Model automatically picks the size',
         square1024: 'Square image, fastest',
         landscape1536x1024: 'Landscape, standard scenery',
@@ -6477,6 +6479,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       'summary-failed': 'Compaction did not succeed. Please try again'
     },
     compactFailed: 'Compaction failed',
+    compactFailedWith: 'Compaction failed: {error}',
     compactNoSession: 'This chat has not started yet',
     steerAction: 'Steer',
     steerAttachmentsOnly: 'Attached: {names}',

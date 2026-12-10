@@ -52,11 +52,32 @@ describe('TopNav', () => {
     expect(mountTopNav({ empty: true }).find('.more-btn').exists()).toBe(false)
   })
 
-  it('菜单里没有清空和导出', () => {
+  it('嵌在别的页面里时只有侧边提问', () => {
     const texts = mountTopNav()
       .findAll('.menu-item')
       .map((item) => item.text())
     expect(texts).toEqual([zhCN.assistant.sideQuestion.open])
+  })
+
+  it('助手页里有「清空上下文」，点了发出 fresh-context', async () => {
+    const wrapper = mountTopNav({ freshable: true })
+    const fresh = wrapper
+      .findAll('.menu-item')
+      .find((item) => item.text() === zhCN.assistant.topNav.freshContext)
+    expect(fresh?.attributes('disabled')).toBeUndefined()
+    await fresh!.trigger('click')
+    expect(wrapper.emitted('fresh-context')).toHaveLength(1)
+  })
+
+  it('还没消息或正在生成时「清空上下文」置灰', () => {
+    // 空对话要有用量才出「更多」，所以先种一份
+    seedContext(8_300)
+    for (const props of [{ empty: true }, { running: true }]) {
+      const fresh = mountTopNav({ freshable: true, chatSid: 'chat-1', ...props })
+        .findAll('.menu-item')
+        .find((item) => item.text() === zhCN.assistant.topNav.freshContext)
+      expect(fresh?.attributes('disabled')).toBeDefined()
+    }
   })
 
   it('有上下文用量时显示用量和压缩', () => {

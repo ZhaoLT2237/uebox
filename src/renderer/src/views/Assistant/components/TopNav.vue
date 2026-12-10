@@ -58,6 +58,13 @@
               <AppMenuDivider />
             </template>
             <!--
+              清空上下文：开一条新对话，工程、知识库、模型照旧，历史不带。
+              原对话留在侧边栏，所以不用确认。跑着的时候不让点：那一轮还在往旧对话里写
+            -->
+            <AppMenuItem v-if="freshable" :disabled="empty || running" @click="emitFreshContext">
+              {{ t('assistant.topNav.freshContext') }}
+            </AppMenuItem>
+            <!--
               侧边问一句：把当前上下文复制给小窗口，在那边只读地问。
               **跑着的时候也能开** —— 那正是最想问「它现在在干嘛」的时刻
             -->
@@ -100,10 +107,13 @@ const props = defineProps<{
   empty?: boolean
   /** 正在生成：这时压缩会和本轮抢同一份历史 */
   running?: boolean
+  /** 能不能换到新对话：嵌在知识库、资产库页面里时那块地方只放这一条对话，不给 */
+  freshable?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'side-question'): void
+  (e: 'fresh-context'): void
 }>()
 
 const { t } = useI18n()
@@ -116,6 +126,10 @@ const {
   compacting,
   compact
 } = useContextUsage(toRef(props, 'chatSid'))
+
+function emitFreshContext(): void {
+  emit('fresh-context')
+}
 
 /** 更多菜单点了「侧边问一句」：只把事件发出去，复制上下文和开小窗由 Welcome 处理 */
 function emitSideQuestion(): void {
