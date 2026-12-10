@@ -160,7 +160,8 @@ export type RemoteCommand =
       type: 'question'
       chatId: string
       toolCallId: string
-      action: 'accept' | 'decline' | 'cancel'
+      /** `hold`：手机上有人开始答了，撤掉自动作答的倒计时 */
+      action: 'accept' | 'decline' | 'cancel' | 'hold'
       answers?: string[]
     }
 
