@@ -96,7 +96,10 @@ vi.mock('../agent-v3/host/approvalChannel', () => ({
 vi.mock('../agent-v3/host/questionChannel', () => ({
   createQuestionRequester: () => async () => ({})
 }))
-vi.mock('../agent-v3/core/streamFn', () => ({ resolveAgentModel: vi.fn() }))
+vi.mock('../agent-v3/core/streamFn', () => ({
+  resolveAgentModel: vi.fn(),
+  resolveAgentSelection: async () => ({ model: {} })
+}))
 vi.mock('../agent-v3/core/compaction', () => ({
   compactMessages: vi.fn(),
   measureCompaction: () => ({ tokensBefore: 0, tokensAfter: 0, saved: 0 })

@@ -596,11 +596,14 @@ async function generateSingleImage(
   provider = GPT_IMAGE_PROVIDER,
   model = GPT_IMAGE_MODEL,
   quality?: string,
-  clientRequestId = createImageClientRequestId('single', Date.now())
+  clientRequestId = createImageClientRequestId('single', Date.now()),
+  /** 模型自己声明了档位和比例时的能力表（见 resolveImageTarget）。不给就按模型 id 查表 */
+  capability?: ImageModelCapability
 ): Promise<{ success: boolean; imageUrl?: string; error?: string }> {
   try {
-    const normalizedResolution = normalizeImageResolutionForModel(model, resolution)
-    const normalizedRatio = normalizeImageRatioForModel(model, normalizeAspectRatio(ratio))
+    const modelRef = capability ?? model
+    const normalizedResolution = normalizeImageResolutionForModel(modelRef, resolution)
+    const normalizedRatio = normalizeImageRatioForModel(modelRef, normalizeAspectRatio(ratio))
     const requestBody: Record<string, unknown> = {
       provider,
       model,
@@ -730,7 +733,8 @@ async function generateImageWithRetry(
   provider = GPT_IMAGE_PROVIDER,
   model = GPT_IMAGE_MODEL,
   quality?: string,
-  clientRequestIdBase = createImageClientRequestId(viewName, Date.now())
+  clientRequestIdBase = createImageClientRequestId(viewName, Date.now()),
+  capability?: ImageModelCapability
 ): Promise<{ success: boolean; imageUrl?: string; error?: string }> {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     // 取消之后一次都不再发：原先这里只把信号传给请求，被取消的那次失败照样
@@ -754,7 +758,8 @@ async function generateImageWithRetry(
       provider,
       model,
       quality,
-      attemptClientRequestId
+      attemptClientRequestId,
+      capability
     )
 
     if (result.success && result.imageUrl) {
@@ -837,7 +842,8 @@ async function startMaterialGeneration(
       target.provider,
       target.model,
       undefined,
-      createImageClientRequestId(taskId, 'albedo')
+      createImageClientRequestId(taskId, 'albedo'),
+      target.capability
     )
 
     if (!albedoResult.success || !albedoResult.imageUrl) {
@@ -866,7 +872,8 @@ async function startMaterialGeneration(
         target.provider,
         target.model,
         undefined,
-        createImageClientRequestId(taskId, 'roughness')
+        createImageClientRequestId(taskId, 'roughness'),
+        target.capability
       ),
       generateImageWithRetry(
         'Normal',
@@ -880,7 +887,8 @@ async function startMaterialGeneration(
         target.provider,
         target.model,
         undefined,
-        createImageClientRequestId(taskId, 'normal')
+        createImageClientRequestId(taskId, 'normal'),
+        target.capability
       ),
       generateImageWithRetry(
         'AO',
@@ -894,7 +902,8 @@ async function startMaterialGeneration(
         target.provider,
         target.model,
         undefined,
-        createImageClientRequestId(taskId, 'ao')
+        createImageClientRequestId(taskId, 'ao'),
+        target.capability
       )
     ])
 

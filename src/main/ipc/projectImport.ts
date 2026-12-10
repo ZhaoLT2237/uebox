@@ -2851,7 +2851,9 @@ ipcMain.handle(
           auto_rename_on_conflict: autoRenameOnConflict
         },
         undefined,
-        180000 // 规范化导入可能需要较长时间，设置 3 分钟超时
+        // 插件那边会先等资产注册表扫完再导入（扫描中引擎拒绝改名），大工程刚打开时光扫描就要
+        // 几分钟。等得不够久的话，这边报了失败，编辑器里随后照样导完
+        600000
       )
 
       console.log('[project:normalizedImportAssets] UE 响应:', response)
