@@ -6942,7 +6942,8 @@ export default {
       group: {
         startup: '编辑器',
         pie: '试玩（PIE）',
-        cache: '缓存',
+        // 引擎的派生数据缓存，不是 AI 请求的上下文缓存。写明 DDC，免得两者被混为一谈
+        cache: '派生数据缓存（DDC）',
         memory: '内存'
       },
       item: {
@@ -6953,8 +6954,8 @@ export default {
         pieFirstEnter: '首次进入',
         pieEnter: '最近一次进入',
         pieHitch: 'PIE 卡顿率',
-        localCacheHit: '本地缓存命中',
-        cacheDisk: '本地缓存占盘',
+        localCacheHit: '本地 DDC 命中率',
+        cacheDisk: '本地 DDC 占盘',
         availableMemory: '可用内存'
       }
     }

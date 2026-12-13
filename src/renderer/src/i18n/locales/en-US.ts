@@ -7127,7 +7127,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       group: {
         startup: 'Editor',
         pie: 'Play in Editor',
-        cache: 'Cache',
+        // The engine's Derived Data Cache, not the AI prompt cache. Say DDC so the two are not confused
+        cache: 'Derived Data Cache (DDC)',
         memory: 'Memory'
       },
       item: {
@@ -7138,8 +7139,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         pieFirstEnter: 'First start',
         pieEnter: 'Latest start',
         pieHitch: 'PIE hitch rate',
-        localCacheHit: 'Local cache hit rate',
-        cacheDisk: 'Local cache on disk',
+        localCacheHit: 'Local DDC hit rate',
+        cacheDisk: 'Local DDC size on disk',
         availableMemory: 'Available memory'
       }
     }
