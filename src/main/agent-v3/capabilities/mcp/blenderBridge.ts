@@ -437,7 +437,7 @@ print('BLMCP_ONLINE=' + str(bpy.app.online_access))
 `
 
 /** 起一个后台 Blender 问它自己的状态 —— 比在磁盘上猜扩展目录在哪可靠 */
-async function diagnoseAddon(exe: string): Promise<BlenderDiagnosis | undefined> {
+export async function diagnoseAddon(exe: string): Promise<BlenderDiagnosis | undefined> {
   try {
     const { stdout } = await execFileAsync(
       exe,
@@ -458,6 +458,32 @@ async function diagnoseAddon(exe: string): Promise<BlenderDiagnosis | undefined>
     return undefined
   }
 }
+
+/**
+ * 把 Blender 的「允许在线访问」写进用户偏好。
+ *
+ * 只改这一项再 `save_userpref`：后台 Blender 读的是同一份 userpref.blend，
+ * 其他偏好和已启用的扩展原样写回（真机 5.3 验证过）。**不带 `--online-mode`**：
+ * 那个参数是本次运行的覆盖，带上之后读到的就不是持久偏好了。
+ *
+ * 写完不信 `save_userpref` 的返回值，另起一个后台 Blender 读回来 ——
+ * 偏好目录只读、被别的进程占着时 operator 照样可能回 FINISHED。
+ * 正在运行的那个 Blender 读不到这次改动，要重启才生效，由调用方去说。
+ */
+export async function enableOnlineAccess(exe: string): Promise<BlenderDiagnosis | undefined> {
+  await execFileAsync(
+    exe,
+    ['--background', '--disable-autoexec', '--python-expr', ENABLE_ONLINE_SCRIPT],
+    { timeout: DIAGNOSE_TIMEOUT_MS }
+  )
+  return diagnoseAddon(exe)
+}
+
+const ENABLE_ONLINE_SCRIPT = `
+import bpy
+bpy.context.preferences.system.use_online_access = True
+bpy.ops.wm.save_userpref()
+`
 
 const defaultDeps: BlenderLaunchDeps = {
   probe: probeBridge,

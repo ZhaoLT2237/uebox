@@ -28,6 +28,8 @@ const reconnect = vi.fn()
 const blenderStatus = vi.fn()
 const blenderSetup = vi.fn()
 const blenderInstallPrereqs = vi.fn()
+const blenderOnlineBlocked = vi.fn()
+const blenderAllowOnline = vi.fn()
 const startAgentChat = vi.fn()
 
 vi.mock('@renderer/views/Assistant/composables/handOffToAgent', () => ({
@@ -118,6 +120,8 @@ beforeEach(() => {
       installRoot: 'C:/fake/BlenderMcp'
     }
   })
+  blenderOnlineBlocked.mockResolvedValue({ success: true, blocked: false })
+  blenderAllowOnline.mockResolvedValue({ success: true, restartBlender: false })
   showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] })
   removeServerIpc.mockResolvedValue({
     success: true,
@@ -145,6 +149,8 @@ beforeEach(() => {
         blenderStatus,
         blenderSetup,
         blenderInstallPrereqs,
+        blenderOnlineBlocked,
+        blenderAllowOnline,
         removeServer: removeServerIpc,
         saveServer: saveServerIpc
       },
@@ -1464,6 +1470,69 @@ describe('装好的 Blender 归内置组', () => {
     const args = saveServerIpc.mock.calls[0][0]
     expect(args.id).toBe('blender')
     expect(args.config.env.BLENDER_MCP_PORT).toBe('9999')
+  })
+
+  /**
+   * 「允许在线访问」关着时 server 照样「已连接」（后台通道不需要桥），
+   * 只看连接状态的话，用户要等 AI 调用失败才知道自己打开的 Blender 连不上。
+   */
+  describe('Blender 的在线访问关着', () => {
+    it('默认开着：行照旧收起，只报工具数', async () => {
+      const wrapper = await mountPanel()
+
+      expect(blenderOnlineBlocked).toHaveBeenCalled()
+      expect(wrapper.find('.builtin.blender .category-body').exists()).toBe(false)
+      expect(wrapper.find('.builtin.blender .row-action').exists()).toBe(false)
+    })
+
+    it('关着时行摊开，右端给「开启」，状态压过「已连接」', async () => {
+      blenderOnlineBlocked.mockResolvedValue({ success: true, blocked: true })
+      const wrapper = await mountPanel()
+
+      const row = wrapper.find('.builtin.blender')
+      expect(row.find('.status').text()).toBe('未开启在线访问')
+      expect(row.find('.category-body').text()).toContain('手动打开的 Blender 无法连接虚幻盒子')
+      expect(row.find('.row-action').text()).toBe('开启')
+    })
+
+    it('开启后按钮和提示都消失；Blender 没开着就不多说一句', async () => {
+      blenderOnlineBlocked.mockResolvedValue({ success: true, blocked: true })
+      const wrapper = await mountPanel()
+
+      await wrapper.find('.builtin.blender .row-action').trigger('click')
+      await flushPromises()
+
+      expect(blenderAllowOnline).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('.builtin.blender .row-action').exists()).toBe(false)
+      expect(wrapper.find('.builtin.blender .category-body').exists()).toBe(false)
+    })
+
+    it('Blender 正开着：留一句「重启后生效」', async () => {
+      blenderOnlineBlocked.mockResolvedValue({ success: true, blocked: true })
+      blenderAllowOnline.mockResolvedValue({ success: true, restartBlender: true })
+      const wrapper = await mountPanel()
+
+      await wrapper.find('.builtin.blender .row-action').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('.builtin.blender .category-body').text()).toContain(
+        '已开启，重启 Blender 后生效。'
+      )
+    })
+
+    it('失败时按钮留着，原因写出来', async () => {
+      blenderOnlineBlocked.mockResolvedValue({ success: true, blocked: true })
+      blenderAllowOnline.mockResolvedValue({ success: false, error: 'readonly config' })
+      const wrapper = await mountPanel()
+
+      await wrapper.find('.builtin.blender .row-action').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('.builtin.blender .row-action').text()).toBe('开启')
+      expect(wrapper.find('.builtin.blender .category-body').text()).toContain(
+        '开启失败：readonly config'
+      )
+    })
   })
 })
 

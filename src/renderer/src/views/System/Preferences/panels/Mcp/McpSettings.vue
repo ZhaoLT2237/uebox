@@ -654,6 +654,56 @@ async function refreshBlender(): Promise<void> {
   } finally {
     blenderLoading.value = false
   }
+  // 不等它：要起一个后台 Blender，几秒钟，不该拖住这一行的其他状态
+  void checkBlenderOnline()
+}
+
+/**
+ * Blender 的「允许在线访问」关着（插件装好且启用时才算）。
+ *
+ * 这一项关着，用户自己打开的 Blender 不开桥，而 server 照样「已连接」——
+ * 后台通道不需要桥。不在这里说，用户要等 AI 调用失败才知道。
+ * 见主进程 `blenderOnlineAccessBlocked`。
+ */
+const blenderOnlineBlocked = ref(false)
+const allowingOnline = ref(false)
+
+async function checkBlenderOnline(): Promise<void> {
+  if (blender.value?.state !== 'configured') {
+    blenderOnlineBlocked.value = false
+    return
+  }
+  try {
+    const result = await mcpClientAPI.blenderOnlineBlocked()
+    blenderOnlineBlocked.value = result.success && result.blocked === true
+  } catch {
+    blenderOnlineBlocked.value = false
+  }
+}
+
+async function allowBlenderOnline(): Promise<void> {
+  if (allowingOnline.value) return
+  allowingOnline.value = true
+  blenderMessage.value = ''
+  try {
+    const result = await mcpClientAPI.blenderAllowOnline()
+    if (result.success) {
+      blenderOnlineBlocked.value = false
+      // 开着的那个 Blender 读不到改动。这句要留住，行不能跟着收起
+      if (result.restartBlender) {
+        showBlender.value = true
+        blenderMessage.value = t('mcp.blenderSetup.onlineAllowedRestart')
+      }
+    } else {
+      blenderMessage.value = t('mcp.blenderSetup.allowOnlineFailed', { error: result.error ?? '' })
+    }
+  } catch (error) {
+    blenderMessage.value = t('mcp.blenderSetup.allowOnlineFailed', {
+      error: (error as Error).message
+    })
+  } finally {
+    allowingOnline.value = false
+  }
 }
 
 /**
@@ -808,7 +858,11 @@ const engineRowOpen = computed(() => showEngine.value || engineActionable.value)
 const blenderActionable = computed(() => !hideBlenderSetup.value && !blenderLoading.value)
 const showBlender = ref(false)
 const blenderRowOpen = computed(
-  () => showBlender.value || blenderActionable.value || blenderError.value !== ''
+  () =>
+    showBlender.value ||
+    blenderActionable.value ||
+    blenderError.value !== '' ||
+    blenderOnlineBlocked.value
 )
 
 /**
@@ -845,6 +899,10 @@ const engineRowMeta = computed((): { tone: string; label: string } | undefined =
  */
 const blenderRowMeta = computed((): { tone: string; label: string } => {
   if (blenderLoading.value) return { tone: 'muted', label: t('mcp.blenderSetup.checking') }
+  // 排在连接状态前面：这时 server 是「已连接」的，但视口、截图那一半用不了
+  if (blenderOnlineBlocked.value) {
+    return { tone: 'bad', label: t('mcp.blenderSetup.onlineOffShort') }
+  }
   const chip = chipOf(BLENDER_SERVER_ID)
   if (chip) return { tone: chip.tone, label: chip.label }
   if (blenderError.value) return { tone: 'bad', label: t('mcp.status.failed') }
@@ -1440,6 +1498,20 @@ onMounted(load)
             >
               {{ blenderBusy ? t('mcp.blenderSetup.working') : t('mcp.blenderSetup.install') }}
             </AppButton>
+            <AppButton
+              v-else-if="blenderOnlineBlocked"
+              class="row-action"
+              variant="primary"
+              size="medium"
+              :disabled="allowingOnline"
+              @click="allowBlenderOnline"
+            >
+              {{
+                allowingOnline
+                  ? t('mcp.blenderSetup.allowingOnline')
+                  : t('mcp.blenderSetup.allowOnline')
+              }}
+            </AppButton>
           </div>
 
           <!-- 连不上的原因常驻显示，和手配的那几条一样 -->
@@ -1515,6 +1587,9 @@ onMounted(load)
               界面把整块连同刚写好的回执一起删掉，什么都没留下。丢掉的还偏偏是
               别处没有的那一句「盒子会自己把 Blender 拉起来，不用手动开」。
             -->
+              <p v-if="blenderOnlineBlocked" class="section-note">
+                {{ t('mcp.blenderSetup.onlineOffNote') }}
+              </p>
               <p v-if="blenderMessage" class="section-note">{{ blenderMessage }}</p>
 
               <!--

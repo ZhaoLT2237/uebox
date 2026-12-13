@@ -214,6 +214,30 @@ export function registerAgentV3McpIPC(): void {
     }
   )
 
+  // Blender 的「允许在线访问」关着时插件不开桥，设置页要能看见并一键打开。
+  // 见 blenderSetupRuntime.ts 的 `blenderOnlineAccessBlocked`
+  ipcMain.handle('agent-v3:mcp:blender-online-blocked', async () => {
+    try {
+      const { blenderOnlineAccessBlocked } = await import(
+        '../agent-v3/capabilities/mcp/blenderSetupRuntime'
+      )
+      return { success: true, blocked: await blenderOnlineAccessBlocked() }
+    } catch (error) {
+      return { success: false, error: (error as Error).message }
+    }
+  })
+
+  ipcMain.handle('agent-v3:mcp:blender-allow-online', async () => {
+    try {
+      const { allowBlenderOnlineAccess } = await import(
+        '../agent-v3/capabilities/mcp/blenderSetupRuntime'
+      )
+      return await allowBlenderOnlineAccess()
+    } catch (error) {
+      return { success: false, error: (error as Error).message }
+    }
+  })
+
   // 缺 Git / Python 时用 winget 替用户装。失败的原话交还界面，由用户决定要不要交给 AI
   ipcMain.handle(
     'agent-v3:mcp:blender-install-prereqs',

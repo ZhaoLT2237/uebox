@@ -266,6 +266,13 @@ export default {
       unsupportedShort: '当前平台无安装脚本',
       missingPrereq: '缺少安装所需的组件',
       notConnected: '未接入',
+      // Blender 的「允许在线访问」关着，插件不开桥
+      onlineOffShort: '未开启在线访问',
+      onlineOffNote: '手动打开的 Blender 无法连接虚幻盒子。',
+      allowOnline: '开启',
+      allowingOnline: '正在开启…',
+      onlineAllowedRestart: '已开启，重启 Blender 后生效。',
+      allowOnlineFailed: '开启失败：{error}',
       // 装好之后能改的只有这两样。标识、连接方式、启动命令都是盒子自己写的，
       // 给输入框只会让用户改坏一条本来好好的配置 —— 要动就去「高级」
       pathLabel: 'Blender 程序路径',

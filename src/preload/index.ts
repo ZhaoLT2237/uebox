@@ -1727,7 +1727,11 @@ const api = {
         ipcRenderer.invoke('agent-v3:mcp:blender-setup', args),
       /** 用 winget 装 Blender 接入缺的 Git / Python */
       blenderInstallPrereqs: (args: { ids: Array<'git' | 'python'> }) =>
-        ipcRenderer.invoke('agent-v3:mcp:blender-install-prereqs', args)
+        ipcRenderer.invoke('agent-v3:mcp:blender-install-prereqs', args),
+      /** Blender 的「允许在线访问」是不是挡住了桥 */
+      blenderOnlineBlocked: () => ipcRenderer.invoke('agent-v3:mcp:blender-online-blocked'),
+      /** 打开 Blender 的「允许在线访问」 */
+      blenderAllowOnline: () => ipcRenderer.invoke('agent-v3:mcp:blender-allow-online')
     },
     /** 把虚幻引擎能力对外暴露成 MCP server */
     mcpServer: {

@@ -46,6 +46,12 @@ import {
   type WingetOutcome
 } from './blenderPrereqInstall'
 import { readMcpSettings, upsertMcpServer } from './store'
+import {
+  diagnoseAddon,
+  enableOnlineAccess,
+  isBlenderRunning,
+  type BlenderDiagnosis
+} from './blenderBridge'
 
 const execFileAsync = promisify(execFile)
 
@@ -386,6 +392,70 @@ export async function inspectBlenderSetup(
     ...(blender?.path ? { blenderPath: blender.path } : {}),
     installRoot
   }
+}
+
+/**
+ * 配置里那个 Blender 的「允许在线访问」是不是把桥挡住了。
+ *
+ * ## 为什么要在设置页主动查
+ *
+ * 这一项关着，插件就拒绝监听端口，而 Blender 界面上什么都不报。Blender 首次
+ * 启动会问一次，用户点了「不允许」或者直接关掉，之后自己打开的每一个 Blender
+ * 都没有桥。原先只有两处会说：装完那一刻（`onlineAccessNote`）和第一次工具调用
+ * 失败（`blenderBridge.ts`）。装的时候还开着、后来被关掉的，或者没看见那句回执的，
+ * 只能等 AI 调用失败再从报错里读到 —— 用户在设置页看到的是「已连接」。
+ *
+ * ## 只在插件装好且启用时才算
+ *
+ * 插件没装或没启用时，开这一项照样连不上，让用户点了也白点。那两种情况由
+ * 重新安装去修，不归这里。
+ *
+ * 问不出来（Blender 被删、后台起不来）返回 false：这是一条提示，
+ * 不能变成设置页上新的一处报错。
+ */
+export async function blenderOnlineAccessBlocked(
+  deps: { diagnose?: (exe: string) => Promise<BlenderDiagnosis | undefined> } = {}
+): Promise<boolean> {
+  const configured = configuredBlenderServer(await readMcpSettings())
+  if (!configured) return false
+  const found = await (deps.diagnose ?? diagnoseAddon)(configured.path)
+  return found !== undefined && found.installed && found.enabled && !found.online
+}
+
+export interface AllowOnlineAccessResult {
+  success: boolean
+  /** 配置里那个 Blender 正开着：它读不到这次改动，要重启 */
+  restartBlender?: boolean
+  error?: string
+}
+
+/**
+ * 替用户打开 Blender 的「允许在线访问」。
+ *
+ * 结论以写完之后读回来的为准，不看写的那一步有没有报错（见 `enableOnlineAccess`）。
+ */
+export async function allowBlenderOnlineAccess(
+  deps: {
+    enable?: (exe: string) => Promise<BlenderDiagnosis | undefined>
+    isRunning?: (exe: string) => Promise<boolean>
+  } = {}
+): Promise<AllowOnlineAccessResult> {
+  const configured = configuredBlenderServer(await readMcpSettings())
+  if (!configured) return { success: false, error: 'no configured Blender' }
+
+  let after: BlenderDiagnosis | undefined
+  try {
+    after = await (deps.enable ?? enableOnlineAccess)(configured.path)
+  } catch (error) {
+    return { success: false, error: (error as Error).message }
+  }
+  if (!after) return { success: false, error: `cannot read back from ${configured.path}` }
+  if (!after.online) {
+    return { success: false, error: `online access still off after saving (${configured.path})` }
+  }
+
+  const running = await (deps.isRunning ?? isBlenderRunning)(configured.path)
+  return { success: true, restartBlender: running }
 }
 
 export interface PrerequisiteInstallResult {

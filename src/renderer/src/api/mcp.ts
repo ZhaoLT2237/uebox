@@ -352,6 +352,13 @@ export const mcpClientAPI = {
   /** 用 winget 装缺的 Git / Python，一个几分钟；装 Git 会弹一次管理员确认 */
   blenderInstallPrereqs(ids: Array<'git' | 'python'>) {
     return window.api.agentV3.mcp.blenderInstallPrereqs({ ids })
+  },
+  /** 要起一个后台 Blender 问，几秒钟；别挡着设置页的其他状态 */
+  blenderOnlineBlocked() {
+    return window.api.agentV3.mcp.blenderOnlineBlocked()
+  },
+  blenderAllowOnline() {
+    return window.api.agentV3.mcp.blenderAllowOnline()
   }
 }
 

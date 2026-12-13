@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 const root = mkdtempSync(join(tmpdir(), 'blender-setup-'))
 
@@ -13,12 +13,15 @@ vi.mock('electron', () => ({
 vi.mock('../../../services/systemPath', () => ({ refreshProcessPath: vi.fn(async () => {}) }))
 
 import {
+  allowBlenderOnlineAccess,
+  blenderOnlineAccessBlocked,
   inspectBlenderSetup,
   installBlenderPrerequisites,
   runBlenderSetup
 } from './blenderSetupRuntime'
 import { mcpSettingsPath, writeMcpSettings } from './store'
 import { blenderInstallRoot } from './blenderSetup'
+import type { BlenderDiagnosis } from './blenderBridge'
 
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
@@ -465,5 +468,111 @@ describe('用 winget 装缺的 Git / Python', () => {
       expect(result.message).toContain('仍未检测到')
       expect(result.error).toContain('still missing')
     }
+  })
+})
+
+describe('设置页查「允许在线访问」', () => {
+  const configure = (): Promise<void> =>
+    writeMcpSettings({
+      version: 1,
+      mcpServers: {
+        blender: { type: 'stdio', command: 'blender-mcp', env: { BLENDER_PATH: '/b/blender' } }
+      }
+    })
+  const state = (
+    installed: boolean,
+    enabled: boolean,
+    online: boolean
+  ): Mock<(exe: string) => Promise<BlenderDiagnosis>> =>
+    vi.fn(async () => ({ installed, enabled, online }))
+
+  it('插件装好、启用，在线访问关着：算挡住，问的是配置里那个 Blender', async () => {
+    await configure()
+    const diagnose = state(true, true, false)
+
+    expect(await blenderOnlineAccessBlocked({ diagnose })).toBe(true)
+    expect(diagnose).toHaveBeenCalledWith('/b/blender')
+  })
+
+  // 插件没装或没启用时开这一项也连不上，让用户点了也白点
+  it('插件没装或没启用时不算', async () => {
+    await configure()
+    expect(await blenderOnlineAccessBlocked({ diagnose: state(false, false, false) })).toBe(false)
+    expect(await blenderOnlineAccessBlocked({ diagnose: state(true, false, false) })).toBe(false)
+  })
+
+  it('在线访问开着、问不出来、没配过，都不算', async () => {
+    await configure()
+    expect(await blenderOnlineAccessBlocked({ diagnose: state(true, true, true) })).toBe(false)
+    expect(await blenderOnlineAccessBlocked({ diagnose: vi.fn(async () => undefined) })).toBe(false)
+
+    await writeMcpSettings({ version: 1, mcpServers: {} })
+    const diagnose = state(true, true, false)
+    expect(await blenderOnlineAccessBlocked({ diagnose })).toBe(false)
+    expect(diagnose).not.toHaveBeenCalled()
+  })
+})
+
+describe('替用户开启「允许在线访问」', () => {
+  beforeEach(() =>
+    writeMcpSettings({
+      version: 1,
+      mcpServers: {
+        blender: { type: 'stdio', command: 'blender-mcp', env: { BLENDER_PATH: '/b/blender' } }
+      }
+    })
+  )
+
+  it('读回已开启：成功；那个 Blender 没开着就不用重启', async () => {
+    const enable = vi.fn(async () => ({ installed: true, enabled: true, online: true }))
+    const result = await allowBlenderOnlineAccess({ enable, isRunning: async () => false })
+
+    expect(enable).toHaveBeenCalledWith('/b/blender')
+    expect(result).toEqual({ success: true, restartBlender: false })
+  })
+
+  it('那个 Blender 正开着：成功，但要重启', async () => {
+    const result = await allowBlenderOnlineAccess({
+      enable: async () => ({ installed: true, enabled: true, online: true }),
+      isRunning: async () => true
+    })
+    expect(result).toEqual({ success: true, restartBlender: true })
+  })
+
+  // 写的那一步没报错不算数，以读回来的为准
+  it('写完读回仍是关的：失败', async () => {
+    const result = await allowBlenderOnlineAccess({
+      enable: async () => ({ installed: true, enabled: true, online: false }),
+      isRunning: async () => false
+    })
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('/b/blender')
+  })
+
+  it('读不回来、或者 Blender 起不来：失败，原因带回去', async () => {
+    expect(
+      (
+        await allowBlenderOnlineAccess({
+          enable: async () => undefined,
+          isRunning: async () => false
+        })
+      ).success
+    ).toBe(false)
+
+    const result = await allowBlenderOnlineAccess({
+      enable: async () => {
+        throw new Error('spawn ENOENT')
+      },
+      isRunning: async () => false
+    })
+    expect(result).toEqual({ success: false, error: 'spawn ENOENT' })
+  })
+
+  it('没配过 Blender：不去起任何东西', async () => {
+    await writeMcpSettings({ version: 1, mcpServers: {} })
+    const enable = vi.fn()
+    const result = await allowBlenderOnlineAccess({ enable, isRunning: async () => false })
+    expect(result.success).toBe(false)
+    expect(enable).not.toHaveBeenCalled()
   })
 })

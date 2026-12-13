@@ -3946,6 +3946,14 @@ declare global {
           /** winget 的退出码和原话，「交给 AI 排查」时原样带上 */
           error?: string
         }>
+        /** 插件装好且启用、但 Blender 的「允许在线访问」关着时为 true。要起一次后台 Blender */
+        blenderOnlineBlocked: () => Promise<{ success: boolean; blocked?: boolean; error?: string }>
+        /** 打开 Blender 的「允许在线访问」并读回确认。restartBlender：那个 Blender 正开着 */
+        blenderAllowOnline: () => Promise<{
+          success: boolean
+          restartBlender?: boolean
+          error?: string
+        }>
       }
       /** 把虚幻引擎能力对外暴露成 MCP server */
       mcpServer: {

@@ -264,6 +264,13 @@ export default {
       unsupportedShort: 'No installer for this platform',
       missingPrereq: 'Missing required components',
       notConnected: 'Not connected',
+      // Blender's "Allow Online Access" is off, so the add-on opens no bridge
+      onlineOffShort: 'Online access off',
+      onlineOffNote: 'A Blender you open yourself cannot connect to Unreal Box.',
+      allowOnline: 'Turn on',
+      allowingOnline: 'Turning on…',
+      onlineAllowedRestart: 'Turned on. Restart Blender to apply.',
+      allowOnlineFailed: 'Could not turn it on: {error}',
       // Only these two are worth editing after install. ID, transport and launch
       // command are written by the box; editing them only breaks a working config.
       pathLabel: 'Blender executable',
