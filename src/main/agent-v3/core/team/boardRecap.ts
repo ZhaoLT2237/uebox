@@ -20,6 +20,7 @@
 
 import type { BoardTask, TeamJob } from '../../../../shared/agentTeam'
 import type { BoardPatch, TeamActivity } from './teamStore'
+import { TEAM_AUTOMATIC_CHECK, TEAM_BOARD_CARRYOVER_BLOCK } from '../../../../shared/contextMarkers'
 
 /** 「进行中」「卡住」是对「现在」的断言，隔了一轮没人碰就可能过期了 */
 const LIVE_STATUSES = new Set(['doing', 'blocked'])
@@ -87,11 +88,11 @@ function describe(task: BoardTask, now: number): string {
 export function formatBoardCarryOver(tasks: BoardTask[], now: number): string {
   if (tasks.length === 0) return ''
   return [
-    '<team_board_carryover>',
+    TEAM_BOARD_CARRYOVER_BLOCK.open,
     'Unreal Box note, not the user: the team task board still shows these from before the message below. The user watches the board, and it only changes when you or a teammate update it with `team_board`.',
     ...tasks.map((task) => describe(task, now)),
     "Check each against the project as it is now (`team_status`) and update it this turn: done with evidence, back to todo, or blocked with the current reason. If the user's message answers what a blocked item was waiting on, it is no longer blocked.",
-    '</team_board_carryover>'
+    TEAM_BOARD_CARRYOVER_BLOCK.close
   ].join('\n')
 }
 
@@ -100,7 +101,7 @@ export function formatBoardCarryOver(tasks: BoardTask[], now: number): string {
  */
 export function buildBoardNudge(tasks: BoardTask[], now: number): string {
   return [
-    '[team mode · automatic check] This is not the user speaking.',
+    TEAM_AUTOMATIC_CHECK,
     'The project changed this turn, but these task board items still say what they said before it:',
     ...tasks.map((task) => describe(task, now)),
     'Update them with `team_board` so the board matches the project — the user reads the board, not just your reply. Then finish as you intended.'

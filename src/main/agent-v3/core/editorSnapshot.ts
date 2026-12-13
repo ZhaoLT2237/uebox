@@ -36,6 +36,7 @@ import type {
   EditorSnapshot,
   EditorSnapshotCaptureResult as CaptureResult
 } from '../../../shared/editorSnapshot'
+import { EDITOR_SNAPSHOT_BLOCK } from '../../../shared/contextMarkers'
 
 // 类型定义在 `shared/` —— 预加载层和渲染层也要认识它，而它们不该依赖 `src/main/**`。
 // 主进程侧统一从这个文件拿，不用两处 import。
@@ -152,8 +153,8 @@ export function snapshotMatchesScope(
   return Boolean(snapshotName) && snapshotName === targetName
 }
 
-const BLOCK_OPEN = '<editor-snapshot'
-const BLOCK_CLOSE = '</editor-snapshot>'
+const BLOCK_OPEN = EDITOR_SNAPSHOT_BLOCK.open
+const BLOCK_CLOSE = EDITOR_SNAPSHOT_BLOCK.close
 
 /**
  * 这一份快照里的节点 id 能不能直接拿去改图。

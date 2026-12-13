@@ -8,6 +8,7 @@
 import type { TeamLive } from './teamLive'
 import { PRODUCER, type TeamStore } from './teamStore'
 import { formatMail } from './teamTools'
+import { TEAM_NOTES_FOR_YOU } from '../../../../shared/contextMarkers'
 
 /** 等后台的活时，多久看一眼制作人的队列里有没有插进来的话。只看本地状态，不调模型 */
 export const TEAM_NEWS_POLL_MS = 1_000
@@ -50,7 +51,7 @@ export async function awaitTeamWork(
   const inbox = await team.store.takeInbox(PRODUCER)
   if (inbox.length > 0) {
     return {
-      followUp: formatMail('[team mode · notes for you] This is not the user speaking.', inbox)
+      followUp: formatMail(TEAM_NOTES_FOR_YOU, inbox)
     }
   }
   return null

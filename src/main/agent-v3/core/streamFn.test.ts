@@ -21,6 +21,10 @@ vi.mock('@earendil-works/pi-ai', async () => {
     await vi.importActual<typeof import('@earendil-works/pi-ai')>('@earendil-works/pi-ai')
   return {
     createAssistantMessageEventStream: actual.createAssistantMessageEventStream,
+    // 上下文构成（contextComposition.ts）读 transcript 用这三个
+    normalizeContext: actual.normalizeContext,
+    getCurrentSystemPrompt: actual.getCurrentSystemPrompt,
+    getCurrentTools: actual.getCurrentTools,
     createModels: () => ({
       setProvider: vi.fn(),
       getModel: (_provider: string, id: string) => MODELS_BY_ID[id] ?? PI_MODEL,
@@ -320,6 +324,44 @@ describe('出口闸', () => {
     expect(() =>
       runtime.streamFn(PI_MODEL as never, EMPTY_CONTEXT as never, undefined as never)
     ).not.toThrow()
+  })
+})
+
+describe('上下文构成', () => {
+  const context = {
+    systemPrompt: 'You are the AI assistant inside Unreal Box.',
+    messages: [{ role: 'user', content: '开门', timestamp: 0 }]
+  }
+
+  it('每次发请求前量一次，交给回调', async () => {
+    const onComposition = vi.fn()
+    const runtime = await resolveAgentModel({ role: 'agent' }, undefined, false, {
+      onComposition,
+      toolPool: () => [{ name: 'web_search', description: 'x', parameters: {} }]
+    })
+    runtime.streamFn(PI_MODEL as never, context as never, undefined as never)
+
+    expect(onComposition).toHaveBeenCalledTimes(1)
+    const composition = onComposition.mock.calls[0]![0]
+    expect(composition.shares.system).toBeGreaterThan(0)
+    expect(composition.shares.messages).toBeGreaterThan(0)
+    expect(composition.deferred.builtin).toBeGreaterThan(0)
+  })
+
+  it('统计出错不挡请求', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const runtime = await resolveAgentModel({ role: 'agent' }, undefined, false, {
+      onComposition: () => {
+        throw new Error('boom')
+      }
+    })
+
+    expect(() =>
+      runtime.streamFn(PI_MODEL as never, context as never, undefined as never)
+    ).not.toThrow()
+    expect(streamSimple.mock.calls.at(-1)?.[1]).toBe(context)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
   })
 })
 

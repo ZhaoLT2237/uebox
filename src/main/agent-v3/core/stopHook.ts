@@ -29,6 +29,7 @@ import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
 
 import type { HookEngine } from '../capabilities/hooks/engine'
 import { assistantTextOf } from '../capabilities/hooks/toolHooks'
+import { STOP_HOOK_PERSONAL_PREFIX, STOP_HOOK_PROJECT_PREFIX } from '../../../shared/contextMarkers'
 
 export interface StopHookDeps {
   hooks: Pick<HookEngine, 'stop'>
@@ -69,8 +70,8 @@ export function createStopHookListener(
       // 来源写明，理由见 hookSource
       content:
         origin === 'personal'
-          ? `（用户自己配置的 Stop hook 要求这一轮接着做，照它说的继续：${continueReason}）`
-          : `（工程里的 Stop hook 要求这一轮接着做，用户已信任这个工程的 hook：${continueReason}）`,
+          ? `${STOP_HOOK_PERSONAL_PREFIX} 要求这一轮接着做，照它说的继续：${continueReason}）`
+          : `${STOP_HOOK_PROJECT_PREFIX} 要求这一轮接着做，用户已信任这个工程的 hook：${continueReason}）`,
       timestamp: 0
     } as AgentMessage)
   }

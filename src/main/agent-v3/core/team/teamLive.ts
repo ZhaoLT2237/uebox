@@ -32,6 +32,7 @@
 
 import type { TeamActivity, TeamLiveView } from '../../../../shared/agentTeam'
 import { PRODUCER, type TeamMail, type TeamStore } from './teamStore'
+import { TEAM_MAIL_PREFIX } from '../../../../shared/contextMarkers'
 
 export interface LiveHandle {
   /** 把一段话插进它正在跑的上下文 */
@@ -54,7 +55,7 @@ const who = (name: string): string => (name === PRODUCER ? '制作人' : name)
 /** 插进对方上下文的那段话。以 user 身份进去，开头说清不是用户在说话、怎么回 */
 export function renderLiveMail(mail: TeamMail): string {
   return [
-    `[team mail ${mail.id} · from ${who(mail.from)}${mail.replyTo ? ` · reply to ${mail.replyTo}` : ''}] This is not the user speaking.`,
+    `${TEAM_MAIL_PREFIX}${mail.id} · from ${who(mail.from)}${mail.replyTo ? ` · reply to ${mail.replyTo}` : ''}] This is not the user speaking.`,
     mail.text,
     `(To answer, use team_message to "${mail.from}" with reply_to "${mail.id}".)`
   ].join('\n')

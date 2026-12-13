@@ -29,6 +29,7 @@
 
 import { isEpicServerId } from './epicToolsets'
 import type { McpServerStatus } from './types'
+import { MCP_SECTION_CONFIGURED, MCP_SECTION_NONE } from '../../../../shared/contextMarkers'
 
 /** 一条 server 的英文摘要。提示词全英文，见 createAgent.ts 的说明 */
 function describe(status: McpServerStatus): string {
@@ -142,7 +143,7 @@ export function buildMcpSection(
   if (statuses.length === 0) {
     // 措辞是「没有连上的」而不是「没配过」：发现流程失败时这里也会是空列表，
     // 那时候「你一个都没配」是假话，而「现在没有连上的」两种情况都成立
-    return finish(['', 'No MCP servers are connected right now.'], installable, canConnect)
+    return finish(['', MCP_SECTION_NONE], installable, canConnect)
   }
 
   // 停用的一并算进来：对用户来说「本该有的能力现在没有」是同一件事，
@@ -150,7 +151,7 @@ export function buildMcpSection(
   const unavailable = statuses.filter((s) => !s.connected)
   const lines = [
     '',
-    'MCP servers configured by the user (these add tools beyond the built-in ones):',
+    `${MCP_SECTION_CONFIGURED} (these add tools beyond the built-in ones):`,
     ...statuses.map(describe)
   ]
 

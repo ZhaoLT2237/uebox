@@ -76,6 +76,7 @@ import {
 } from '../agent-v3/core/sessionExecutionOptions'
 import type { Agent } from '@earendil-works/pi-agent-core'
 import { activeAgents, callRiskOf, type ActiveAgentRun } from './agentV3Runs'
+import { PM_CONTRACT_BLOCK } from '../../shared/contextMarkers'
 
 /**
  * 工作室模式（`/team`）挂到这一轮的 ctx 上。必须在 `createUnrealAgent` 之前：
@@ -314,7 +315,7 @@ export async function teamCarryOverBlock(
     if (status) {
       dismissed = [
         dismissed,
-        `<pm_contract>\nUnreal Box note, not the user: the confirmation sheet and stage results as they stand now.\n${status}\n</pm_contract>`
+        `${PM_CONTRACT_BLOCK.open}\nUnreal Box note, not the user: the confirmation sheet and stage results as they stand now.\n${status}\n${PM_CONTRACT_BLOCK.close}`
       ]
         .filter(Boolean)
         .join('\n\n')

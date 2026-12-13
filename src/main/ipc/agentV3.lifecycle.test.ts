@@ -101,6 +101,7 @@ vi.mock('../agent-v3/core/streamFn', () => ({
 }))
 vi.mock('../agent-v3/core/compaction', () => ({
   compactMessages: mock.compact,
+  compactionThreshold: (contextWindow: number) => contextWindow * 0.85,
   measureCompaction: () => ({ tokensBefore: 100, tokensAfter: 10, saved: 90 })
 }))
 vi.mock('../agent-v3/core/compactionCheckpoint', () => ({

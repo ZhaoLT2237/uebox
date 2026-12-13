@@ -47,6 +47,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 
+import { RUNTIME_STATUS_BLOCK } from '../../../shared/contextMarkers'
+
 /** 一个工程在信封里的样子。字段都可能缺，缺了就不印，不印 undefined */
 export interface EnvelopeProject {
   name: string
@@ -186,7 +188,7 @@ export function formatRuntimeEnvelope(envelope: RuntimeEnvelope): string {
   const outOfScope = envelope.outOfScopeProjects?.filter(Boolean) ?? []
 
   return [
-    `<runtime-status scope="${envelope.runtimeScopeId}">`,
+    `${RUNTIME_STATUS_BLOCK.open} scope="${envelope.runtimeScopeId}">`,
     // 时刻单独占一行，而且键名就叫 `now`。以前它只出现在 `checked_now` 的括号里，
     // 那一行说的是「engine_link 是什么时候查的」—— 模型把它读成连接检查的元数据，
     // 不是一口钟，所以被问到时间时它宁可自己编。一个事实两个用途，
@@ -201,7 +203,7 @@ export function formatRuntimeEnvelope(envelope: RuntimeEnvelope): string {
       ? [`session_project: ${describeProject(envelope.sessionProject)}`]
       : []),
     `other_connected_projects: ${outOfScope.length > 0 ? outOfScope.join(', ') : '(none)'}`,
-    '</runtime-status>'
+    RUNTIME_STATUS_BLOCK.close
   ].join('\n')
 }
 

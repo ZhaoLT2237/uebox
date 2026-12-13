@@ -29,6 +29,10 @@ import {
   type CompactionSettings
 } from '../vendor/pi-harness'
 import { withoutSystemMessages } from './systemMessages'
+import {
+  COMPACTION_SUMMARY_FOOTER,
+  COMPACTION_SUMMARY_HEADER
+} from '../../../shared/contextMarkers'
 
 /**
  * 压缩设置。
@@ -162,7 +166,8 @@ export interface CompactionDeps {
   contextWindow: number
   /** 压缩前后通知界面。压缩会有几秒停顿，不说一声用户会以为卡住了 */
   onCompacting?: (info: { tokensBefore: number }) => void
-  onUsage?: (info: { tokens: number; contextWindow: number }) => void
+  /** `compactAt` 是自动压缩的触发线（`compactionThreshold`），界面据此画压缩缓冲区 */
+  onUsage?: (info: { tokens: number; contextWindow: number; compactAt: number }) => void
   /**
    * 摘要检查点。不给就退回旧行为（每轮重新摘要）——
    * 子 agent 和调试入口用不上，它们的 sessionId 是一次性的。
@@ -530,7 +535,11 @@ function createConversationCompact(deps: CompactionDeps): {
 
       // 界面和触发判断用同一个数。分开的话用户会看到「上下文才用了百分之几」
       // 的同时弹出「正在压缩上下文」。
-      deps.onUsage?.({ tokens, contextWindow: deps.contextWindow })
+      deps.onUsage?.({
+        tokens,
+        contextWindow: deps.contextWindow,
+        compactAt: compactionThreshold(deps.contextWindow)
+      })
 
       if (!UNREAL_BOX_COMPACTION.enabled) return base
 
@@ -703,7 +712,7 @@ function createConversationCompact(deps: CompactionDeps): {
 function toSummaryMessage(summary: string): AgentMessage {
   return {
     role: 'user',
-    content: `【此前对话的摘要】\n\n${summary}\n\n【摘要结束，以下是最近的对话】`,
+    content: `${COMPACTION_SUMMARY_HEADER}\n\n${summary}\n\n${COMPACTION_SUMMARY_FOOTER}`,
     timestamp: 0
   } as unknown as AgentMessage
 }

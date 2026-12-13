@@ -1,3 +1,5 @@
+import { UE_PROJECT_CONTEXT_CLOSING, UE_PROJECT_CONTEXT_PREFIX } from '@core/shared/contextMarkers'
+
 export interface UEConnectedProjectSummary {
   connectionId: string
   projectName: string
@@ -336,9 +338,9 @@ export async function buildUEProjectContextForProject(
     contextMessage: {
       role: 'user',
       content:
-        `【当前打开的 UE 工程上下文 - ${projectInfo.projectName}】\n` +
+        `${UE_PROJECT_CONTEXT_PREFIX}${projectInfo.projectName}】\n` +
         `${buildProjectContextText(projectInfo)}\n\n` +
-        '以上信息来自当前已打开并连接的 Unreal Engine 工程。请在回答时结合这些实时工程信息与知识库内容；如果两者冲突，请明确区分“知识库资料”和“当前工程状态”。'
+        UE_PROJECT_CONTEXT_CLOSING
     }
   }
 }

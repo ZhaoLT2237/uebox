@@ -32,6 +32,8 @@ import { thinkingOffFields, toPiProvider } from './piModel'
 import { capThinkingLevel, rejectedBetween, thinkingFallbacks } from './thinkingFallback'
 import { isTransientBadRequest } from './team/requestGate'
 import { labelToolResultImages } from './toolImageLabels'
+import { measureContextComposition, type CompositionTool } from './contextComposition'
+import type { ContextComposition } from '../../../shared/contextComposition'
 import { currentTurnHasImages } from './visionRouting'
 import {
   contextHasMediaRefs,
@@ -510,6 +512,13 @@ export interface AgentModelHooks {
    * 之后每个请求都照着降过的发，逐条说只会刷屏。
    */
   onThinkingDowngraded?: (info: { model: string; from: string; to: string }) => void
+  /**
+   * 每次发请求前量一次上下文由什么组成（`contextComposition.ts`），交给活动面板。
+   * 只有主会话给：子任务、队员、审计员不量，同 `onUsage`。
+   */
+  onComposition?: (composition: ContextComposition) => void
+  /** 这个会话能用的全部工具，算「按需加载」那两行。不给按空池算 */
+  toolPool?: () => readonly CompositionTool[]
 }
 
 export async function resolveAgentModel(
@@ -618,6 +627,14 @@ export async function resolveAgentModel(
     // 放在出口闸之后：被预算丢掉的图已换成文字，序号才和真正发出去的附图对得上
     const labeled = labelToolResultImages(replaced.messages)
     const outgoing = labeled === replaced.messages ? replaced : { ...replaced, messages: labeled }
+    // 量的就是这一份：压缩视图、预算闸、图片标签都已套上。量不出来不能挡请求
+    if (hooks.onComposition) {
+      try {
+        hooks.onComposition(measureContextComposition(outgoing, hooks.toolPool?.() ?? []))
+      } catch (error) {
+        console.warn('[streamFn] 上下文构成统计失败，跳过:', error)
+      }
+    }
     const hasMedia = contextHasMediaRefs(outgoing)
     const priority = fastMode && supportsFastMode(model)
     const previousOnPayload = priority

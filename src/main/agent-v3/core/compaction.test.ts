@@ -12,6 +12,7 @@ vi.mock('../vendor/pi-harness', async (importOriginal) => {
 import { estimateContextTokens } from '../vendor/pi-harness'
 
 import {
+  COMPACT_AT_RATIO,
   compactionThreshold,
   compactMessages,
   createAutoCompact,
@@ -146,6 +147,18 @@ describe('createAutoCompact', () => {
     expect(onUsage).toHaveBeenCalledWith(
       expect.objectContaining({ contextWindow: 200_000, tokens: expect.any(Number) })
     )
+  })
+
+  // 界面按这条线画「压缩缓冲区」。小窗口下它不是窗口 × 比例，所以要报准数
+  it('用量里带着压缩触发线', async () => {
+    const onUsage = vi.fn()
+    await createAutoCompact({ ...deps(200_000), onUsage })([msg('user', '你好')])
+    expect(onUsage.mock.calls[0]![0].compactAt).toBe(compactionThreshold(200_000))
+
+    const small = vi.fn()
+    await createAutoCompact({ ...deps(32_000), onUsage: small })([msg('user', '你好')])
+    expect(small.mock.calls[0]![0].compactAt).toBe(compactionThreshold(32_000))
+    expect(small.mock.calls[0]![0].compactAt).toBeLessThan(32_000 * COMPACT_AT_RATIO)
   })
 
   it('超阈值时生成摘要并替换头部', async () => {

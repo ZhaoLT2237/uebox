@@ -31,6 +31,7 @@
  */
 
 import { projectPathKey } from '../projectPathKey'
+import { TEAM_EDITOR_WATCH } from '../../../../shared/contextMarkers'
 
 /**
  * 盒子自己要关编辑器的时候（回滚快照）先在这里登记一声，看护就不会把那次断开
@@ -241,7 +242,7 @@ export function watchEditorCrashes(deps: EditorWatchDeps, options: EditorWatchOp
 
 /** 崩溃之后告诉制作人的话。以 user 身份进上下文，开头说清不是用户在说话 */
 export function buildCrashNotice(event: EditorWatchEvent): string {
-  const head = '[team mode · editor watch] This is not the user speaking.'
+  const head = TEAM_EDITOR_WATCH
   if (event.kind === 'crashed') {
     return [
       head,

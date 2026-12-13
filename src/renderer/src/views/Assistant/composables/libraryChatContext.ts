@@ -24,6 +24,8 @@
  * 每一轮带的都是**当下**的选中节点，用户点了别的节点就跟着变。
  */
 
+import { LIBRARY_CONTEXT_CLOSING, LIBRARY_CONTEXT_PREFIX } from '@core/shared/contextMarkers'
+
 /** 画布上被选中的一个节点。文本由调用方压缩好，这里不做加工 */
 export interface LibraryChatSelectedNode {
   /** 给人看的名字，如「打印字符串」 */
@@ -65,7 +67,7 @@ export function buildLibraryContextMessage(
 
   const libraryLabel = LIBRARY_LABEL[context.library] ?? '库'
   const parts: string[] = [
-    `[当前上下文] 用户正在虚幻盒子的${libraryLabel}里看一个条目，下面这些是他屏幕上的东西。`,
+    `${LIBRARY_CONTEXT_PREFIX}${libraryLabel}里看一个条目，下面这些是他屏幕上的东西。`,
     `条目：「${context.entryName}」（${libraryLabel}，id: ${context.entryId}）`
   ]
 
@@ -96,11 +98,7 @@ export function buildLibraryContextMessage(
    * 连接 Unreal Editor」。换成主助手之后这句话是反的 —— 它手上有整套引擎工具。
    * 不说清楚的话，模型会守着旧习惯：明明能去工程里查，却只对着这段文本猜。
    */
-  parts.push(
-    '注意：库里的条目是**离线文本**，不是用户工程里那个活的资产。' +
-      '要看活的工程或者动它，用你手上的引擎工具；' +
-      '要把这段逻辑放进工程，用库的放回工具，别让用户自己复制粘贴。'
-  )
+  parts.push(LIBRARY_CONTEXT_CLOSING)
 
   return { role: 'user', content: parts.join('\n\n') }
 }

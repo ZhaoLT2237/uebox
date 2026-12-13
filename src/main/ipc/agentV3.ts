@@ -120,7 +120,11 @@ import {
   trimDanglingToolCalls
 } from '../agent-v3/core/resume'
 import { currentTurnHasImages } from '../agent-v3/core/visionRouting'
-import { compactMessages, measureCompaction } from '../agent-v3/core/compaction'
+import {
+  compactMessages,
+  compactionThreshold,
+  measureCompaction
+} from '../agent-v3/core/compaction'
 import { createApprovalRequester, resendPendingApprovals } from '../agent-v3/host/approvalChannel'
 import { createHookTrustConfirmer, hookActivityNotice } from '../agent-v3/host/hookUi'
 import {
@@ -646,7 +650,14 @@ function emitContextUsage(
 ): void {
   try {
     const { tokens } = estimateContextTokens(agent.state.messages)
-    if (tokens > 0) emit('agent-v3:context-usage', { sessionId, tokens, contextWindow })
+    if (tokens > 0) {
+      emit('agent-v3:context-usage', {
+        sessionId,
+        tokens,
+        contextWindow,
+        compactAt: compactionThreshold(contextWindow)
+      })
+    }
   } catch (error) {
     // 用量只是个指示器，算不出来不该影响这一轮对话
     console.warn(`[AgentV3] 会话 ${sessionId} 统计上下文用量失败:`, error)
@@ -1125,6 +1136,8 @@ export function registerAgentV3IPC(): void {
         mcp,
         runtime: envelope,
         onUsage: (info) => emit('agent-v3:context-usage', { sessionId, ...info }),
+        onComposition: (composition) =>
+          emit('agent-v3:context-composition', { sessionId, composition }),
         onCompacting: (info) => emit('agent-v3:compacting', { sessionId, ...info })
       }
 
@@ -1754,7 +1767,10 @@ export function registerAgentV3IPC(): void {
         ? { onVoiceReport: (report) => notifyAgentRun({ type: 'report', sessionId, ...report }) }
         : {}),
       sender,
-      mcp: await ensureConnected()
+      mcp: await ensureConnected(),
+      // 续跑也是主会话：活动面板的上下文构成接着更新
+      onComposition: (composition) =>
+        emit('agent-v3:context-composition', { sessionId, composition })
     }
 
     try {

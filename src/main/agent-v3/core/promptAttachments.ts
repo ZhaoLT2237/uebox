@@ -6,6 +6,7 @@ import { app } from 'electron'
 import type { ImageContent } from '@earendil-works/pi-ai'
 
 import { sweepExpiredFiles } from '../../services/attachmentSpill'
+import { ATTACHMENTS_BLOCK } from '../../../shared/contextMarkers'
 
 /**
  * 把用户随这轮贴进来的图**落一份到盘上**，并把路径告诉模型。
@@ -108,8 +109,8 @@ export async function savePromptAttachments(
 }
 
 /** 附件块的开闭标签。拼和剥都从这里取 —— 两边各写一遍迟早会分叉 */
-const BLOCK_OPEN = '<attachments>'
-const BLOCK_CLOSE = '</attachments>'
+const BLOCK_OPEN = ATTACHMENTS_BLOCK.open
+const BLOCK_CLOSE = ATTACHMENTS_BLOCK.close
 
 /**
  * 拼给模型看的那一段。

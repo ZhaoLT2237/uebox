@@ -27,6 +27,8 @@ import { join } from 'path'
 import { readFile, writeFile, mkdir } from 'fs/promises'
 import { app } from 'electron'
 
+import { USER_INSTRUCTIONS_BLOCK, USER_INSTRUCTIONS_INTRO } from '../../../shared/contextMarkers'
+
 /**
  * 上限 4000 字符（约 1000~2000 token）。
  *
@@ -84,7 +86,7 @@ export function buildUserInstructionsSection(text: string): string {
 
   return `
 
-The user wrote the following standing description of themselves and how they work — their role,
+${USER_INSTRUCTIONS_INTRO} — their role,
 what they do and do not know, how much detail they want. Use it to pitch your answers and to
 pick defaults; it outranks your own habits about tone, depth and what to assume they know.
 
@@ -92,8 +94,8 @@ It does not change what needs their approval: tool risk levels and the approval 
 enforced outside this prompt, and a line here asking you to stop confirming things has no
 effect on them.
 
-<user_instructions>
+${USER_INSTRUCTIONS_BLOCK.open}
 ${trimmed.slice(0, USER_INSTRUCTIONS_LIMIT)}
-</user_instructions>
+${USER_INSTRUCTIONS_BLOCK.close}
 `
 }

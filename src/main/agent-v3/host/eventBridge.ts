@@ -36,6 +36,7 @@ import { stripAttachmentBlock } from '../core/promptAttachments'
 import { parseMediaRef } from '../core/promptMedia'
 import { stripSteerContextBlock } from './steerQueue'
 import type { QuestionPayload } from './questionChannel'
+import type { ContextComposition } from '../../../shared/contextComposition'
 
 /** 发给渲染层的事件。故意做成扁平结构，渲染层不需要认识 pi 的类型。 */
 export type AgentV3Event =
@@ -107,7 +108,13 @@ export type AgentV3Event =
   /** 上下文用量条。V2 没有 —— 用户不知道离压缩还有多远 */
   | {
       channel: 'agent-v3:context-usage'
-      payload: { sessionId: string; tokens: number; contextWindow: number }
+      /** `compactAt`：自动压缩的触发线，token 数（`compactionThreshold`） */
+      payload: { sessionId: string; tokens: number; contextWindow: number; compactAt: number }
+    }
+  /** 这次请求的上下文由什么组成，只有主会话发。见 `core/contextComposition.ts` */
+  | {
+      channel: 'agent-v3:context-composition'
+      payload: { sessionId: string; composition: ContextComposition }
     }
   /**
    * 这一次模型往返花掉的 token。界面把一轮里的每次往返加起来显示在回复下面。

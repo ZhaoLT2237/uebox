@@ -114,6 +114,7 @@ const GENERIC_EVENT_CHANNELS = new Set([
   // 审批在别处（语音口头批的）落定了，界面上那个确认框要跟着收掉
   'agent-v3:approval-settled',
   'agent-v3:compacting',
+  'agent-v3:context-composition',
   'agent-v3:context-usage',
   'agent-v3:done',
   'agent-v3:error',

@@ -26,6 +26,7 @@ import {
   type TeamJob
 } from '../../../../shared/agentTeam'
 import type { TeamStore } from './teamStore'
+import { TEAM_DISMISSALS_BLOCK } from '../../../../shared/contextMarkers'
 
 /** 界面按 `code` 选双语文案；`message` 是给制作人看的 */
 export class DismissalError extends Error {
@@ -177,7 +178,7 @@ export function formatDismissal(record: TeamDismissal, remaining: string[]): str
 export function formatUserDismissals(records: TeamDismissal[]): string {
   if (records.length === 0) return ''
   return [
-    '<team_dismissals>',
+    TEAM_DISMISSALS_BLOCK.open,
     'Unreal Box note, not the user: the user dismissed these teammates from the task board since your last turn. They are off the roster; do not send them work or re-hire them under the same name unless the user asks.',
     ...records.map(
       (d) =>
@@ -186,6 +187,6 @@ export function formatUserDismissals(records: TeamDismissal[]): string {
           ? ` (unfinished tasks now without an owner: ${d.handover.tasks.join(', ')})`
           : '')
     ),
-    '</team_dismissals>'
+    TEAM_DISMISSALS_BLOCK.close
   ].join('\n')
 }

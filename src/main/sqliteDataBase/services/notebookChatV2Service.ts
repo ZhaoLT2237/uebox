@@ -6,6 +6,7 @@ import {
   normalizeNotebookContextLevel,
   type NotebookContextLevel
 } from '../../../shared/notebookContext'
+import { KNOWLEDGE_CONTEXT_CLOSING, KNOWLEDGE_CONTEXT_PREFIX } from '../../../shared/contextMarkers'
 
 const DEFAULT_RAG_LIMIT = 5
 const DEFAULT_CONTEXT_MAX_CHARS = 8000
@@ -277,10 +278,10 @@ export const buildNotebookChatV2ContextMessage = (
   const title = options.notebookTitle?.trim()
   return {
     role: 'user',
-    content: `【相关知识库上下文${title ? ` - ${title}` : ''}】
+    content: `${KNOWLEDGE_CONTEXT_PREFIX}${title ? ` - ${title}` : ''}】
 ${contextText}
 
-请结合以上参考知识回答我的问题；引用时请在句尾使用 [x] 标注来源。`
+${KNOWLEDGE_CONTEXT_CLOSING}`
   }
 }
 

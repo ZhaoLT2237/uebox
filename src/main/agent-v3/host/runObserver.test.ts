@@ -100,7 +100,7 @@ describe('toRunSignal', () => {
     expect(
       toRunSignal({
         channel: 'agent-v3:context-usage',
-        payload: { sessionId: 's', tokens: 1, contextWindow: 2 }
+        payload: { sessionId: 's', tokens: 1, contextWindow: 2, compactAt: 1 }
       })
     ).toBeNull()
     expect(

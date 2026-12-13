@@ -45,6 +45,7 @@ import {
 } from '../../agent-v3/capabilities/skillsService/SkillsService'
 import { rewriteCrossReferences } from '../tools/toolNames'
 import { defineTool, type ToolOutcome, type UnrealAgentTool } from '../tools/defineTool'
+import { SKILLS_BLOCK } from '../../../shared/contextMarkers'
 
 /**
  * skill 搜索路径。**顺序即优先级** —— 同名时先发现的胜出：
@@ -517,9 +518,9 @@ When a skill body points at a file under \`references/\`, \`scripts/\` or \`asse
 \`scripts/\` that the skill tells you to run goes to \`ue_run_python_script\` by \`skill\` +
 \`skill_script\` (+ \`args\`) — do not copy its text into \`script\`.
 
-<available_skills>
+${SKILLS_BLOCK.open}
 ${list}
-</available_skills>
+${SKILLS_BLOCK.close}
 `
 }
 

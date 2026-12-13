@@ -49,6 +49,11 @@ import {
   uploadMediaFile
 } from '../../services/objectStorage/objectStorageService'
 import { savePromptAttachments } from './promptAttachments'
+import {
+  MEDIA_REF_PREFIX,
+  MEDIA_REF_SUFFIX,
+  PROMPT_MEDIA_HEADER
+} from '../../../shared/contextMarkers'
 
 export interface PromptMediaFile {
   filePath: string
@@ -65,8 +70,8 @@ export interface PromptMediaRef {
   filePath: string
 }
 
-const MARKER_PREFIX = '[[uebox-media '
-const MARKER_SUFFIX = ']]'
+const MARKER_PREFIX = MEDIA_REF_PREFIX
+const MARKER_SUFFIX = MEDIA_REF_SUFFIX
 
 export function mediaRefText(ref: PromptMediaRef): string {
   return `${MARKER_PREFIX}${JSON.stringify(ref)}${MARKER_SUFFIX}`
@@ -123,7 +128,7 @@ export function describePromptMedia(
   })
   const hasPathOnly = files.some((file) => !sentPaths.has(file.filePath))
   return [
-    '【用户附带的音视频】',
+    PROMPT_MEDIA_HEADER,
     ...lines,
     ...(hasPathOnly
       ? [

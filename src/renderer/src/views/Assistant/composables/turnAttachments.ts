@@ -21,6 +21,7 @@ import type {
   ExcelFileInfo,
   MultimodalContentItem
 } from '../../../store/modules/chatMessages'
+import { TURN_ATTACHMENTS_HEADER } from '@core/shared/contextMarkers'
 
 /**
  * 对话里能直接拖进来的文档格式。
@@ -113,7 +114,7 @@ export function mergeTurnContext(
 
   const block: MultimodalContentItem = {
     type: 'text',
-    text: `【用户这条消息附带的文件】\n\n${contexts.join('\n\n---\n\n')}`
+    text: `${TURN_ATTACHMENTS_HEADER}\n\n${contexts.join('\n\n---\n\n')}`
   }
   // `/goal …`、`/team …` 是给主进程认的命令，只认消息开头。附件块垫在它前面，
   // 带着表格发 /goal 就不进目标模式了 —— 这种时候附件跟在命令那段后面

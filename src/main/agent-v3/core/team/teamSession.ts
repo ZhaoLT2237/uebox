@@ -21,6 +21,7 @@ import { join } from 'path'
 import { safeSessionFileBase, sessionsDir } from '../transcriptStore'
 import type { GoalVerdict } from '../goalLoop'
 import type { TeamDirs } from './teamStore'
+import { TEAM_AUTOMATIC_CHECK } from '../../../../shared/contextMarkers'
 
 export interface TeamState {
   objective: string
@@ -120,7 +121,7 @@ export function buildTeamNudge(state: TeamState): string {
       ? 'The last acceptance run failed.'
       : 'The game has not been through acceptance yet.'
   return [
-    '[team mode · automatic check] This is not the user speaking.',
+    TEAM_AUTOMATIC_CHECK,
     `${why} Delivery only counts once \`team_deliver\` returns PASS.`,
     // 项目经理模式：甲方只认 `pm_ask` 发出去的事；用一段话问，交付闸下一次还会推它（2026-11-22 真机）
     state.mode === 'pm'

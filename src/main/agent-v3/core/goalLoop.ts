@@ -37,6 +37,7 @@ import type { AgentEvent } from '@earendil-works/pi-agent-core'
 import { z } from 'zod'
 
 import { DEFAULT_GOAL_MAX_ROUNDS } from '../../../shared/goalRounds'
+import { GOAL_REVIEW_PREFIX } from '../../../shared/contextMarkers'
 
 /**
  * 审计员手上的工具 = **此刻所有只读工具** + 下面点名的几个裁判。
@@ -558,7 +559,7 @@ export function buildContinuationPrompt(
   latestRequest?: string
 ): string {
   return [
-    `[automatic goal review · round ${round}] This is not the user speaking.`,
+    `${GOAL_REVIEW_PREFIX}${round}] This is not the user speaking.`,
     'An independent auditor checked the current project state against the goal and it does not pass yet.',
     '',
     `<objective>${escapeXml(objective)}</objective>`,

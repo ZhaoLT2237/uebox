@@ -12,6 +12,7 @@
 import type { HookCommand, HookConfig, HookEvent, HookOrigin } from './config'
 import { personalHooksPath, projectHooksPath } from './config'
 import type { HookRunner, HookRunResult } from './runner'
+import { HOOK_CONTEXT_BLOCK } from '../../../../shared/contextMarkers'
 
 /** 补给 agent 的一段话最多多长。hook 打了一大段日志不该把上下文灌满 */
 export const HOOK_CONTEXT_LIMIT = 10_000
@@ -574,6 +575,9 @@ export function createHookEngine(deps: HookEngineDeps): HookEngine {
 /** 会话类事件补的话拼成一段，放进用户消息里。标明来源，模型分得清这不是用户的原话 */
 export function formatHookContexts(contexts: readonly HookContext[]): string {
   return contexts
-    .map((context) => `<hook_context source="${context.label}">\n${context.text}\n</hook_context>`)
+    .map(
+      (context) =>
+        `${HOOK_CONTEXT_BLOCK.open} source="${context.label}">\n${context.text}\n${HOOK_CONTEXT_BLOCK.close}`
+    )
     .join('\n\n')
 }
