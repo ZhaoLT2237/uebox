@@ -7096,6 +7096,71 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     uploadFailedWithError: 'Failed to upload {name}: {error}',
     uploadFailed: 'Failed to upload {name}'
   },
+  // The chat page's activity panel: this chat's project, plan, context, connections, changes, outputs
+  activityPanel: {
+    toggle: 'Activity panel',
+    project: {
+      title: 'Project',
+      editorConnected: 'Editor connected',
+      editorClosed: 'Editor not open'
+    },
+    plan: {
+      title: 'Plan'
+    },
+    context: {
+      title: 'Context',
+      used: 'Used',
+      compact: 'Compact',
+      compacting: 'Compacting…',
+      fresh: 'Clear',
+      dialogGroup: 'Chat',
+      fixedGroup: 'Always included',
+      buffer: 'Auto-compact buffer',
+      free: 'Free space',
+      deferredBuiltin: 'Built-in tools (loaded on demand)',
+      deferredMcp: 'MCP tools (loaded on demand)',
+      toolSettings: 'Tool settings',
+      part: {
+        messages: 'Messages',
+        toolResults: 'Tool results',
+        injected: 'Attached context',
+        images: 'Images',
+        builtinTools: 'Built-in tools',
+        system: 'System prompt',
+        mcpTools: 'MCP tools',
+        mcpInstructions: 'MCP server instructions',
+        skills: 'Skills',
+        instructions: 'Standing instructions'
+      },
+      list: {
+        builtin: 'Built-in tools',
+        mcp: 'MCP tools',
+        skills: 'Skills',
+        injected: 'Attached context'
+      },
+      injected: {
+        knowledge: 'Knowledge base',
+        attachments: 'Attachments',
+        editorSnapshot: 'Editor snapshot',
+        runtimeStatus: 'Runtime status',
+        hook: 'Hooks',
+        team: 'Team',
+        other: 'Other'
+      }
+    },
+    connections: {
+      title: 'Connections',
+      tools: '{count} tools',
+      disconnected: 'Not connected',
+      disabled: 'Disabled'
+    },
+    changes: {
+      title: 'Changes'
+    },
+    outputs: {
+      title: 'Outputs'
+    }
+  },
   assistantTopNav: {
     noConnectedProjects: 'No connected projects',
     // The chat's project chip in the top-right corner

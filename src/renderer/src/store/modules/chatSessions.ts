@@ -6,6 +6,7 @@ import { agentV3API } from '@renderer/api/agentV3'
 import { useChatSidebarStore } from './chatSidebarStore'
 import { applySessionPatch } from '../../utils/chatWindowSyncCore'
 import type { ChatSyncPatch } from '@core/shared/chatWindowSync'
+import type { ContextComposition } from '@core/shared/contextComposition'
 
 export interface SessionModel {
   providerId: string
@@ -92,7 +93,14 @@ export interface ChatSession {
    * 重开应用之后指示器就空了 —— 用户明明有一屋子历史，却要再发一条消息
    * 才能知道自己用了多少，那正是他想避免的。
    */
-  contextUsage?: { tokens: number; contextWindow: number }
+  /** compactAt：自动压缩的触发点（token），主进程按 `compactionThreshold` 算好给 */
+  contextUsage?: { tokens: number; contextWindow: number; compactAt?: number }
+  /**
+   * 上一次请求的上下文由哪几类组成（比例），活动面板的上下文块据此拆分 `contextUsage`。
+   * 和用量分开存：两者由主进程在不同时刻上报（见 `shared/contextComposition.ts`）。
+   * 同样跟着对话存盘。
+   */
+  contextComposition?: ContextComposition
   /**
    * 这条对话绑定的模型。第一轮发出时记下，之后一直用它 ——
    * 别的对话里切模型不影响这一条。缺省 = 还没发过消息（或存量对话），
@@ -566,7 +574,10 @@ export const useChatSessionsStore = defineStore(
      * 故意**不动 `updatedAt`** —— 那个字段决定侧边栏的排序，用量每轮更新一次，
      * 跟着动会让对话列表因为「没说话但数字变了」而重排。
      */
-    function setContextUsage(id: string, usage: { tokens: number; contextWindow: number }): void {
+    function setContextUsage(
+      id: string,
+      usage: { tokens: number; contextWindow: number; compactAt?: number }
+    ): void {
       const session = sessions.value.find((item) => item.id === id)
       if (!session) return
       session.contextUsage = usage
@@ -574,8 +585,20 @@ export const useChatSessionsStore = defineStore(
 
     function clearContextUsage(id: string): void {
       const session = sessions.value.find((item) => item.id === id)
-      if (!session?.contextUsage) return
-      session.contextUsage = undefined
+      if (!session) return
+      if (session.contextUsage) session.contextUsage = undefined
+      if (session.contextComposition) session.contextComposition = undefined
+    }
+
+    function getContextComposition(id: string): ContextComposition | undefined {
+      return sessionById(id)?.contextComposition
+    }
+
+    /** 同 `setContextUsage`，不动 `updatedAt` */
+    function setContextComposition(id: string, composition: ContextComposition): void {
+      const session = sessions.value.find((item) => item.id === id)
+      if (!session) return
+      session.contextComposition = composition
     }
 
     function getModel(id: string): SessionModel | undefined {
@@ -737,6 +760,8 @@ export const useChatSessionsStore = defineStore(
       getContextUsage,
       setContextUsage,
       clearContextUsage,
+      getContextComposition,
+      setContextComposition,
       isCompacting,
       setCompacting,
       getModel,

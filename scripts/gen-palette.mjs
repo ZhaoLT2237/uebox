@@ -189,6 +189,24 @@ const FILETYPE_HUES = { image: 225, doc: 185, video: 340, audio: 50, model: 305,
 const FILETYPE_F = 0.62
 
 /**
+ * 图表系列色：活动面板上下文块那条分段进度条和图例。
+ *
+ * 只有会随对话变化的四类（消息、工具结果、附带内容、图片）和 MCP 两类给色相；
+ * 盒子固定带的那几类（内置工具、系统提示词、技能、常驻说明）用深浅不同的中性灰，
+ * 让「彩色 = 对话里来的，灰 = 盒子自己带的」一眼分得开。
+ * MCP 用橙色系：那是用户最可能动手停掉的部分。
+ */
+const SERIES_HUES = {
+  messages: 260,
+  toolResults: 180,
+  injected: 300,
+  images: 350,
+  mcpTools: 55,
+  mcpInstructions: 80
+}
+const SERIES_F = 0.7
+
+/**
  * UE 资产类型色。
  *
  * 跟上面那组的区别：这些**色相不是我们挑的**，是 UE 编辑器自己的资产配色 ——
@@ -440,6 +458,17 @@ const filetypeLight = Object.fromEntries(
   Object.entries(FILETYPE_HUES).map(([n, H]) => [n, objectOnLight(H, FILETYPE_F)])
 )
 
+/** 系列色和文件类型色同一个路子：深色底上提亮，浅色底上压暗 */
+const seriesDark = Object.fromEntries(
+  Object.entries(SERIES_HUES).map(([n, H]) => {
+    const L = H > 20 && H < 110 ? 0.76 : 0.7
+    return [n, hex(L, maxChroma(L, H) * SERIES_F, H)]
+  })
+)
+const seriesLight = Object.fromEntries(
+  Object.entries(SERIES_HUES).map(([n, H]) => [n, objectOnLight(H, SERIES_F)])
+)
+
 const uetypeDark = Object.fromEntries(
   Object.entries(UETYPE_HUES).map(([n, H]) => {
     const L = H > 20 && H < 110 ? 0.76 : 0.7
@@ -537,6 +566,14 @@ ${Object.entries(filetypeLight)
 ${P('sphere', sphere)}
   --sphere-base-dark: ${neutral[950]};
   --sphere-base-light: ${neutral[75]};
+
+  /* 图表系列色，深浅两套。 */
+${Object.entries(seriesDark)
+  .map(([k, v]) => `  --series-${kebab(k)}-dark: ${v};`)
+  .join('\n')}
+${Object.entries(seriesLight)
+  .map(([k, v]) => `  --series-${kebab(k)}-light: ${v};`)
+  .join('\n')}
 
   /* UE 资产类型色：色相沿用 UE 编辑器，亮度彩度按主题重算。 */
 ${Object.entries(uetypeDark)
@@ -691,6 +728,16 @@ ${Object.entries(inverseAnchors)
   --color-filetype-code: var(--n-400);
   --color-filetype-unknown: var(--n-500);
 
+  /* 图表系列色。只给图表色块和图例用，别拿它当强调或状态。
+     fixed-1..4 是「盒子固定带的」那几类，从亮到暗四档灰。 */
+${Object.keys(SERIES_HUES)
+  .map((k) => `  --color-series-${kebab(k)}: var(--series-${kebab(k)}-dark);`)
+  .join('\n')}
+  --color-series-fixed-1: var(--n-300);
+  --color-series-fixed-2: var(--n-400);
+  --color-series-fixed-3: var(--n-500);
+  --color-series-fixed-4: var(--n-600);
+
   /* UE 资产类型色。色相是 UE 编辑器的，别拿它当强调或状态用。 */
 ${Object.keys(UETYPE_HUES)
   .map((k) => `  --color-uetype-${kebab(k)}: var(--uetype-${kebab(k)}-dark);`)
@@ -809,6 +856,14 @@ ${Object.keys(SPHERE_HUES)
   --color-filetype-archive: var(--filetype-archive-light);
   --color-filetype-code: var(--n-600);
   --color-filetype-unknown: var(--n-500);
+
+${Object.keys(SERIES_HUES)
+  .map((k) => `  --color-series-${kebab(k)}: var(--series-${kebab(k)}-light);`)
+  .join('\n')}
+  --color-series-fixed-1: var(--n-600);
+  --color-series-fixed-2: var(--n-500);
+  --color-series-fixed-3: var(--n-400);
+  --color-series-fixed-4: var(--n-300);
 
 ${Object.keys(UETYPE_HUES)
   .map((k) => `  --color-uetype-${kebab(k)}: var(--uetype-${kebab(k)}-light);`)
@@ -1051,6 +1106,12 @@ const checks = [
   ...Object.keys(filetypeLight).flatMap((n) => [
     [`亮 ${n} 图标 / 卡片`, filetypeLight[n], light.surface, 3],
     [`亮 ${n} 图标 / 页面`, filetypeLight[n], light.page, 3]
+  ]),
+  ...Object.keys(seriesDark).flatMap((n) => [
+    [`深 系列 ${n} / 卡片`, seriesDark[n], dark.surface, 3]
+  ]),
+  ...Object.keys(seriesLight).flatMap((n) => [
+    [`亮 系列 ${n} / 卡片`, seriesLight[n], light.surface, 3]
   ]),
   ['深 code 图标 / 卡片', neutral[400], dark.surface, 3],
   ['深 unknown 图标 / 卡片', neutral[500], dark.surface, 3],

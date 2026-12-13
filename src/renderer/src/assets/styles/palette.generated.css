@@ -148,6 +148,20 @@
   --sphere-base-dark: #111111;
   --sphere-base-light: #f2f2f2;
 
+  /* 图表系列色，深浅两套。 */
+  --series-messages-dark: #769fe3;
+  --series-tool-results-dark: #58b1a0;
+  --series-injected-dark: #ab8be3;
+  --series-images-dark: #e670ac;
+  --series-mcp-tools-dark: #ea9d67;
+  --series-mcp-instructions-dark: #d6a95a;
+  --series-messages-light: #5e8fde;
+  --series-tool-results-light: #4e9c8e;
+  --series-injected-light: #a27ce0;
+  --series-images-light: #e460a6;
+  --series-mcp-tools-light: #c67d48;
+  --series-mcp-instructions-light: #ad8948;
+
   /* UE 资产类型色：色相沿用 UE 编辑器，亮度彩度按主题重算。 */
   --uetype-static-mesh-dark: #63adad;
   --uetype-skeletal-mesh-dark: #db6cdc;
@@ -322,6 +336,19 @@
   --color-filetype-code: var(--n-400);
   --color-filetype-unknown: var(--n-500);
 
+  /* 图表系列色。只给图表色块和图例用，别拿它当强调或状态。
+     fixed-1..4 是「盒子固定带的」那几类，从亮到暗四档灰。 */
+  --color-series-messages: var(--series-messages-dark);
+  --color-series-tool-results: var(--series-tool-results-dark);
+  --color-series-injected: var(--series-injected-dark);
+  --color-series-images: var(--series-images-dark);
+  --color-series-mcp-tools: var(--series-mcp-tools-dark);
+  --color-series-mcp-instructions: var(--series-mcp-instructions-dark);
+  --color-series-fixed-1: var(--n-300);
+  --color-series-fixed-2: var(--n-400);
+  --color-series-fixed-3: var(--n-500);
+  --color-series-fixed-4: var(--n-600);
+
   /* UE 资产类型色。色相是 UE 编辑器的，别拿它当强调或状态用。 */
   --color-uetype-static-mesh: var(--uetype-static-mesh-dark);
   --color-uetype-skeletal-mesh: var(--uetype-skeletal-mesh-dark);
@@ -448,6 +475,17 @@
   --color-filetype-archive: var(--filetype-archive-light);
   --color-filetype-code: var(--n-600);
   --color-filetype-unknown: var(--n-500);
+
+  --color-series-messages: var(--series-messages-light);
+  --color-series-tool-results: var(--series-tool-results-light);
+  --color-series-injected: var(--series-injected-light);
+  --color-series-images: var(--series-images-light);
+  --color-series-mcp-tools: var(--series-mcp-tools-light);
+  --color-series-mcp-instructions: var(--series-mcp-instructions-light);
+  --color-series-fixed-1: var(--n-600);
+  --color-series-fixed-2: var(--n-500);
+  --color-series-fixed-3: var(--n-400);
+  --color-series-fixed-4: var(--n-300);
 
   --color-uetype-static-mesh: var(--uetype-static-mesh-light);
   --color-uetype-skeletal-mesh: var(--uetype-skeletal-mesh-light);

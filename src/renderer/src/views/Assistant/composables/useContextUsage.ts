@@ -4,7 +4,7 @@ import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import { message } from '@renderer/utils/messageManager'
 import { formatTokenCount } from './tokenUsageFormat'
 
-type ContextUsage = { tokens: number; contextWindow: number }
+type ContextUsage = { tokens: number; contextWindow: number; compactAt?: number }
 
 export interface ContextUsageState {
   usage: ComputedRef<ContextUsage | undefined>
@@ -81,9 +81,12 @@ export function useContextUsage(chatSid: Ref<string | undefined>): ContextUsageS
       }
       // 压完立刻刷新到新值，否则数字纹丝不动，用户只能怀疑没生效（下一轮才会重新上报）
       if (result.tokensAfter !== undefined && result.contextWindow) {
+        // 压缩线跟着窗口走，窗口没变就沿用上一次报上来的
+        const compactAt = store.getContextUsage(sid)?.compactAt
         store.setContextUsage(sid, {
           tokens: result.tokensAfter,
-          contextWindow: result.contextWindow
+          contextWindow: result.contextWindow,
+          ...(compactAt ? { compactAt } : {})
         })
       }
       message.success(

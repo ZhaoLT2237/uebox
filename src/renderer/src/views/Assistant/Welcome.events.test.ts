@@ -84,10 +84,21 @@ describe('Welcome 事件连线', () => {
     expect(typeof chatLog.vm.$attrs.onBranch).toBe('function')
   })
 
-  it('<TopNav> 的 side-question 接到处理函数', () => {
-    const topNav = mountWelcome().findComponent({ name: 'TopNav' })
-    expect(topNav.exists()).toBe(true)
-    expect(typeof topNav.vm.$attrs.onSideQuestion).toBe('function')
+  // 侧边提问、清空原来在顶栏「⋯」菜单里，现在在活动面板的上下文块里
+  it('<ActivityPanel> 的 side-question、fresh-context 接到处理函数', () => {
+    const panel = mountWelcome({ forceChatView: true }).findComponent({ name: 'ActivityPanel' })
+    expect(panel.exists()).toBe(true)
+    // 面板声明了这两个 emits，监听器不进 $attrs，从 vnode 上取
+    const listeners = panel.vm.$.vnode.props ?? {}
+    expect(typeof listeners.onSideQuestion).toBe('function')
+    expect(typeof listeners.onFreshContext).toBe('function')
+  })
+
+  it('欢迎页没有活动面板，顶栏也不给开关', () => {
+    const wrapper = mountWelcome()
+    expect(wrapper.findComponent({ name: 'ActivityPanel' }).exists()).toBe(false)
+    const topNav = wrapper.findComponent({ name: 'TopNav' })
+    expect(topNav.vm.$.vnode.props?.['show-activity-toggle']).toBe(false)
   })
 })
 

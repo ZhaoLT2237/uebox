@@ -7,7 +7,7 @@ import AppMenuItemGroup from '@renderer/components/AppMenuItemGroup.vue'
 import AppTooltip from '@renderer/components/AppTooltip.vue'
 import { computed, ref, watch } from 'vue'
 import { useConnectedProjects } from '@renderer/composables/useBridgeStatus'
-import { PhCaretDown, PhCheck, PhFolder, PhFolderOpen } from '@phosphor-icons/vue'
+import { PhCaretDown, PhCheck, PhCube, PhFolder, PhFolderOpen } from '@phosphor-icons/vue'
 import { useI18n } from 'vue-i18n'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import { useChatSidebarStore } from '@renderer/store/modules/chatSidebarStore'
@@ -35,12 +35,15 @@ interface Props {
   pendingProjectName?: string
   /** 下拉菜单相对胶囊的位置：顶栏里靠右对齐，欢迎页里居中 */
   placement?: 'bottom' | 'bottomRight'
+  /** chip：顶栏 / 问候语下面的胶囊；row：活动面板项目块里的两行 */
+  variant?: 'chip' | 'row'
 }
 
 const props = withDefaults(defineProps<Props>(), {
   chatSid: '',
   pendingProjectName: '',
-  placement: 'bottomRight'
+  placement: 'bottomRight',
+  variant: 'chip'
 })
 
 const { t } = useI18n()
@@ -194,65 +197,170 @@ function clearProject(): void {
 </script>
 
 <template>
-  <AppDropdown
+  <div
     v-if="props.chatSid"
-    v-model:open="dropdownOpen"
-    :trigger="['click']"
-    :placement="props.placement"
+    :class="props.variant === 'row' ? 'project-block' : 'project-chip-root'"
   >
-    <AppTooltip placement="bottom" :title="tooltip">
-      <span
-        class="session-project-chip"
-        :class="{ linked: Boolean(projectName), connected: isConnected }"
-        @click.stop
-      >
-        <PhFolderOpen v-if="isConnected" class="chip-icon" />
-        <PhFolder v-else class="chip-icon" />
-        <!-- 胶囊上只放工程名。引擎版本号动辄 `5.5.4-40574608+++UE5+Release-5.5`，
-             放进来会把工程名整个挤没；它去提示气泡里，鼠标停一下就能看到 -->
-        <span class="chip-name">
+    <AppDropdown v-model:open="dropdownOpen" :trigger="['click']" :placement="props.placement">
+      <!-- 活动面板里的样子：一整行，路径跟在名字后面 -->
+      <button v-if="props.variant === 'row'" type="button" class="project-row" @click.stop>
+        <PhFolderOpen v-if="isConnected" class="row-icon" />
+        <PhFolder v-else class="row-icon" />
+        <span class="row-name">
           {{ projectName || t('assistantTopNav.sessionProject.none') }}
+          <span v-if="sessionProject?.projectPath" class="row-path">{{
+            sessionProject.projectPath
+          }}</span>
         </span>
-        <PhCaretDown class="chip-arrow" />
-      </span>
-    </AppTooltip>
+        <PhCaretDown class="row-arrow" />
+      </button>
+      <AppTooltip v-else placement="bottom" :title="tooltip">
+        <span
+          class="session-project-chip"
+          :class="{ linked: Boolean(projectName), connected: isConnected }"
+          @click.stop
+        >
+          <PhFolderOpen v-if="isConnected" class="chip-icon" />
+          <PhFolder v-else class="chip-icon" />
+          <!-- 胶囊上只放工程名。引擎版本号动辄 `5.5.4-40574608+++UE5+Release-5.5`，
+             放进来会把工程名整个挤没；它去提示气泡里，鼠标停一下就能看到 -->
+          <span class="chip-name">
+            {{ projectName || t('assistantTopNav.sessionProject.none') }}
+          </span>
+          <PhCaretDown class="chip-arrow" />
+        </span>
+      </AppTooltip>
 
-    <template #overlay>
-      <AppMenu :selected-keys="currentOptionKey ? [currentOptionKey] : []">
-        <AppMenuItemGroup :title="t('assistantTopNav.sessionProject.pick')">
-          <AppMenuItem
-            v-for="option in projectOptions"
-            :key="option.key"
-            :item-key="option.key"
-            @click="assignProject(option.project)"
-          >
-            <span :class="{ 'option-connected': option.connected }">
-              {{ option.project.projectName }}
-              <template v-if="option.connected"> · {{ t('chatSidebar.connected') }} </template>
-            </span>
-            <span v-if="option.detail" class="option-detail">{{ option.detail }}</span>
-            <PhCheck
-              v-if="option.key === currentOptionKey"
-              class="option-check"
-              :aria-label="t('assistantTopNav.sessionProject.current')"
-            />
-          </AppMenuItem>
-          <AppMenuItem v-if="projectOptions.length === 0" disabled>
-            {{ t('assistantTopNav.noConnectedProjects') }}
-          </AppMenuItem>
-        </AppMenuItemGroup>
-        <template v-if="projectName">
-          <AppMenuDivider />
-          <AppMenuItem danger @click="clearProject">
-            {{ t('chatSidebar.removeFromProject') }}
-          </AppMenuItem>
-        </template>
-      </AppMenu>
-    </template>
-  </AppDropdown>
+      <template #overlay>
+        <AppMenu :selected-keys="currentOptionKey ? [currentOptionKey] : []">
+          <AppMenuItemGroup :title="t('assistantTopNav.sessionProject.pick')">
+            <AppMenuItem
+              v-for="option in projectOptions"
+              :key="option.key"
+              :item-key="option.key"
+              @click="assignProject(option.project)"
+            >
+              <span :class="{ 'option-connected': option.connected }">
+                {{ option.project.projectName }}
+                <template v-if="option.connected"> · {{ t('chatSidebar.connected') }} </template>
+              </span>
+              <span v-if="option.detail" class="option-detail">{{ option.detail }}</span>
+              <PhCheck
+                v-if="option.key === currentOptionKey"
+                class="option-check"
+                :aria-label="t('assistantTopNav.sessionProject.current')"
+              />
+            </AppMenuItem>
+            <AppMenuItem v-if="projectOptions.length === 0" disabled>
+              {{ t('assistantTopNav.noConnectedProjects') }}
+            </AppMenuItem>
+          </AppMenuItemGroup>
+          <template v-if="projectName">
+            <AppMenuDivider />
+            <AppMenuItem danger @click="clearProject">
+              {{ t('chatSidebar.removeFromProject') }}
+            </AppMenuItem>
+          </template>
+        </AppMenu>
+      </template>
+    </AppDropdown>
+    <div v-if="props.variant === 'row' && projectName" class="engine-line">
+      <PhCube class="row-icon" />
+      <span class="row-name">{{ engineVersion ? `UE ${engineVersion.split('-')[0]}` : 'UE' }}</span>
+      <span class="engine-dot" :class="{ on: isConnected }"></span>
+      <span class="engine-state">
+        {{
+          isConnected
+            ? t('activityPanel.project.editorConnected')
+            : t('activityPanel.project.editorClosed')
+        }}
+      </span>
+    </div>
+  </div>
 </template>
 
 <style scoped lang="less">
+.project-chip-root {
+  display: contents;
+}
+
+.project-row,
+.engine-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 0;
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+
+.project-row {
+  margin: 0 -6px;
+  padding: 5px 6px;
+  width: calc(100% + 12px);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-surface-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: -2px;
+  }
+}
+
+.row-icon {
+  flex: none;
+  font-size: 16px;
+  color: var(--color-text-secondary);
+}
+
+.row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-path {
+  margin-left: var(--space-1);
+  color: var(--color-text-muted);
+}
+
+.row-arrow {
+  flex: none;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+// 连着编辑器用 UE 蓝 —— 绿点留给「任务完成」，不表示连接（同胶囊的约定）
+.engine-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+
+  &.on {
+    background: var(--color-accent-text);
+  }
+}
+
+.engine-state {
+  flex: none;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
 .session-project-chip {
   display: inline-flex;
   align-items: center;

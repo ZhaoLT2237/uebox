@@ -36,6 +36,7 @@ import i18n from '@renderer/i18n'
 import { isTypingPlaceholder } from '@renderer/utils/typingPlaceholder'
 import { chatWindowSid, isChatWindow } from '@renderer/api/chatWindow'
 import { belongsToChat } from '@core/shared/voiceTaskSession'
+import type { ContextComposition } from '@core/shared/contextComposition'
 
 /**
  * 这条内核 session 归不归本独立窗口：它开着的那条对话，或者这里打的电话派生的任务对话
@@ -575,7 +576,7 @@ export function initAgentEventDispatcher(): void {
   // 工具定义、工具返回值和压缩摘要 —— 和模型真正看到的差着数量级。
   on(
     'agent-v3:context-usage',
-    (data: { sessionId: string; tokens: number; contextWindow: number }) => {
+    (data: { sessionId: string; tokens: number; contextWindow: number; compactAt?: number }) => {
       if (!data?.sessionId) return
       // 存进**对话**而不是流式状态：流式状态每轮结束就被 cleanupStream 删掉，
       // 而且不落盘 —— 刷新页面或重开应用之后指示器会空着，用户得再发一条
@@ -584,12 +585,24 @@ export function initAgentEventDispatcher(): void {
       if (!chatSid) return
       getChatSessionsStore().setContextUsage(chatSid, {
         tokens: data.tokens,
-        contextWindow: data.contextWindow
+        contextWindow: data.contextWindow,
+        ...(data.compactAt ? { compactAt: data.compactAt } : {})
       })
     }
   )
 
   // ── 本轮计费用量：每次模型往返来一条，界面按轮累加 ────────────────────
+  // 上下文由哪几类组成（比例）。和用量一样存进对话，活动面板拿它拆分用量
+  on(
+    'agent-v3:context-composition',
+    (data: { sessionId: string; composition: ContextComposition }) => {
+      if (!data?.sessionId || !data.composition) return
+      const chatSid = getStreamStore().getChatSidByAgentSession(data.sessionId)
+      if (!chatSid) return
+      getChatSessionsStore().setContextComposition(chatSid, data.composition)
+    }
+  )
+
   // 和 context-usage 分开存：那个是「上下文现在多大」（压缩会让它变小），
   // 这个是「这一轮实际花了多少」（只增不减）。存进流式状态而不是对话，
   // 因为它属于**这一条回复**，最后会随 responseMetadata 落进消息里。

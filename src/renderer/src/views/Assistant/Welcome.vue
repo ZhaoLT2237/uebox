@@ -3,7 +3,7 @@
     嵌入模式下要和浏览器分屏并排，所以外面套一层横向 flex。
     浏览器面板只是**占位**：网页由主进程挂在主窗口上，浮在这块之上。
   -->
-  <div class="assistant-shell">
+  <div ref="shellRef" class="assistant-shell">
     <div
       class="assistant-welcome"
       :class="{ 'is-conversation': conversationMode }"
@@ -14,12 +14,7 @@
           :notebook-mode="notebookMode"
           :chat-sid="sid"
           :pending-project-name="pendingProjectName"
-          :hide-project-chip="!conversationMode"
-          :empty="messages.length === 0"
-          :running="isGenerating"
-          :freshable="freshable"
-          @side-question="handleSideQuestion"
-          @fresh-context="handleFreshContext"
+          :show-activity-toggle="conversationMode"
         />
       </div>
 
@@ -237,6 +232,25 @@
       </section>
     </div>
 
+    <!--
+      活动面板：这条对话的项目、上下文……放在一列里。原来顶栏上的工程胶囊和「⋯」菜单
+      都并进来了。放得下就固定在聊天区和内嵌页面之间，放不下就浮在聊天区右侧，
+      判据见 useActivityLayout。欢迎页没有可显示的状态，不出现。
+    -->
+    <ActivityPanel
+      v-if="conversationMode && activityOpen"
+      :chat-sid="sid"
+      :pending-project-name="pendingProjectName"
+      :running="isGenerating"
+      :freshable="freshable"
+      :empty="messages.length === 0"
+      :messages="messages"
+      :floating="activityFloating"
+      :style="activityFloating ? { right: `${embeddedWidth + 10}px` } : undefined"
+      @side-question="handleSideQuestion"
+      @fresh-context="handleFreshContext"
+    />
+
     <AgentBrowserPane
       v-if="browserSessionId || fileReview || teamTab.open.value || teamTab.reports.value.length"
       :key="`${sid}:${browserSessionId}`"
@@ -364,6 +378,9 @@ import InputComposer from './components/InputComposer.vue'
 import SuggestionCards, { type SuggestionItem } from './components/SuggestionCards.vue'
 import ChatLog, { type ChatMessage } from './components/ChatLog.vue'
 import AgentBrowserPane from './components/AgentBrowserPane.vue'
+import ActivityPanel from './components/activity/ActivityPanel.vue'
+import { useActivityPanel } from './composables/useActivityPanel'
+import { useActivityLayout } from './composables/useActivityLayout'
 import FileReviewPane from './components/FileReviewPane.vue'
 import { provideFileReview } from './composables/useFileReview'
 import { useSessionBrowser } from './composables/useSessionBrowser'
@@ -899,6 +916,10 @@ let detachVoiceHost: (() => void) | null = attachVoiceHost(voiceHost)
 
 /** 语音连上后立即进入同一套普通对话界面；不再切换到独立的“语音页”。 */
 const conversationMode = computed(() => isChatMode.value || voice.active.value)
+
+const shellRef = ref<HTMLElement | null>(null)
+const { open: activityOpen } = useActivityPanel()
+const { floating: activityFloating, embeddedWidth } = useActivityLayout(shellRef)
 const voiceStatusText = computed(() =>
   voice.muted.value && voice.active.value
     ? t('assistantInputComposer.voice.muted')
@@ -2808,6 +2829,8 @@ provideOpenInBrowser(browserSessionId, selectBrowserPage)
 }
 
 .assistant-shell {
+  // 活动面板悬浮时按这一层定位
+  position: relative;
   display: flex;
   align-items: stretch;
   width: 100%;

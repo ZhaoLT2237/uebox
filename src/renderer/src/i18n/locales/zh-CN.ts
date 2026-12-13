@@ -6912,6 +6912,71 @@ export default {
     uploadFailedWithError: '{name} 上传失败：{error}',
     uploadFailed: '{name} 上传失败'
   },
+  // 对话页的活动面板：这条对话的项目、计划、上下文、连接、改动、产出
+  activityPanel: {
+    toggle: '活动面板',
+    project: {
+      title: '项目',
+      editorConnected: '编辑器已连接',
+      editorClosed: '编辑器未打开'
+    },
+    plan: {
+      title: '计划'
+    },
+    context: {
+      title: '上下文',
+      used: '已使用',
+      compact: '压缩',
+      compacting: '正在压缩…',
+      fresh: '清空',
+      dialogGroup: '对话内容',
+      fixedGroup: '固定内容',
+      buffer: '压缩缓冲区',
+      free: '可用空间',
+      deferredBuiltin: '内置工具（按需加载）',
+      deferredMcp: 'MCP 工具（按需加载）',
+      toolSettings: '工具设置',
+      part: {
+        messages: '消息',
+        toolResults: '工具结果',
+        injected: '附带内容',
+        images: '图片',
+        builtinTools: '内置工具',
+        system: '系统提示词',
+        mcpTools: 'MCP 工具',
+        mcpInstructions: 'MCP 服务器说明',
+        skills: '技能',
+        instructions: '常驻说明'
+      },
+      list: {
+        builtin: '内置工具',
+        mcp: 'MCP 工具',
+        skills: '技能',
+        injected: '附带内容'
+      },
+      injected: {
+        knowledge: '知识库',
+        attachments: '附件',
+        editorSnapshot: '编辑器快照',
+        runtimeStatus: '运行状态',
+        hook: 'hook',
+        team: '团队',
+        other: '其他'
+      }
+    },
+    connections: {
+      title: '连接',
+      tools: '{count} 个工具',
+      disconnected: '未连接',
+      disabled: '已停用'
+    },
+    changes: {
+      title: '改动'
+    },
+    outputs: {
+      title: '产出'
+    }
+  },
   assistantTopNav: {
     noConnectedProjects: '当前没有已连接项目',
     // 右上角的对话工程标签

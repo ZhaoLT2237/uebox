@@ -1,4 +1,8 @@
 {
+  "activity-panel-open": {
+    "category": "ui",
+    "why": "对话页活动面板开着还是收起，所有对话共用。"
+  },
   "ai-config-store": {
     "category": "secret",
     "why": "模型服务商配置，含用户自备的 API Key。localStorage 是明文的，应走主进程安全存储。"

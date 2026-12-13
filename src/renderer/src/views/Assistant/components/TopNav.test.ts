@@ -1,36 +1,13 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import zhCN from '@renderer/i18n/locales/zh-CN'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
+import { useActivityPanel } from '../composables/useActivityPanel'
 import TopNav from './TopNav.vue'
 
-const passthrough = { template: '<div><slot /><slot name="overlay" /></div>' }
-const menuItem = {
-  props: { disabled: Boolean },
-  emits: ['click'],
-  template:
-    '<button class="menu-item" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>'
-}
-
 function mountTopNav(props: Record<string, unknown> = {}): ReturnType<typeof mount> {
-  return mount(TopNav, {
-    props,
-    global: {
-      stubs: {
-        SessionProjectChip: true,
-        AppDropdown: passthrough,
-        AppMenu: passthrough,
-        AppMenuItem: menuItem,
-        AppMenuDivider: true
-      }
-    }
-  })
+  return mount(TopNav, { props, global: { stubs: { EditorStatusMonitor: true } } })
 }
-
-beforeEach(() => {
-  setActivePinia(createPinia())
-})
 
 function seedContext(tokens: number, contextWindow = 100_000): void {
   const store = useChatSessionsStore()
@@ -40,86 +17,57 @@ function seedContext(tokens: number, contextWindow = 100_000): void {
   store.setContextUsage('chat-1', { tokens, contextWindow })
 }
 
+beforeEach(() => {
+  setActivePinia(createPinia())
+  // 开关状态是模块级的，每个用例从「开着」开始
+  const { open } = useActivityPanel()
+  open.value = true
+})
+
 describe('TopNav', () => {
-  it('「更多」是带名字的按钮', () => {
-    const more = mountTopNav().get('.more-btn')
-    expect(more.element.tagName).toBe('BUTTON')
-    expect(more.attributes('aria-label')).toBe('更多')
-    expect(more.attributes('title')).toBe('更多')
+  it('对话页给活动面板开关，是带名字的按钮', () => {
+    const toggle = mountTopNav({ showActivityToggle: true }).get('.panel-toggle')
+    expect(toggle.element.tagName).toBe('BUTTON')
+    expect(toggle.attributes('aria-label')).toBe('活动面板')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
   })
 
-  it('空对话、也没有上下文用量时不显示「更多」', () => {
-    expect(mountTopNav({ empty: true }).find('.more-btn').exists()).toBe(false)
+  it('欢迎页不给开关', () => {
+    expect(mountTopNav().find('.panel-toggle').exists()).toBe(false)
   })
 
-  it('嵌在别的页面里时只有侧边提问', () => {
-    const texts = mountTopNav()
-      .findAll('.menu-item')
-      .map((item) => item.text())
-    expect(texts).toEqual([zhCN.assistant.sideQuestion.open])
+  it('点开关收起面板，再点打开', async () => {
+    const wrapper = mountTopNav({ showActivityToggle: true })
+    const { open } = useActivityPanel()
+    await wrapper.get('.panel-toggle').trigger('click')
+    expect(open.value).toBe(false)
+    await wrapper.get('.panel-toggle').trigger('click')
+    expect(open.value).toBe(true)
   })
 
-  it('助手页里有「清空上下文」，点了发出 fresh-context', async () => {
-    const wrapper = mountTopNav({ freshable: true })
-    const fresh = wrapper
-      .findAll('.menu-item')
-      .find((item) => item.text() === zhCN.assistant.topNav.freshContext)
-    expect(fresh?.attributes('disabled')).toBeUndefined()
-    await fresh!.trigger('click')
-    expect(wrapper.emitted('fresh-context')).toHaveLength(1)
-  })
-
-  it('还没消息或正在生成时「清空上下文」置灰', () => {
-    // 空对话要有用量才出「更多」，所以先种一份
-    seedContext(8_300)
-    for (const props of [{ empty: true }, { running: true }]) {
-      const fresh = mountTopNav({ freshable: true, chatSid: 'chat-1', ...props })
-        .findAll('.menu-item')
-        .find((item) => item.text() === zhCN.assistant.topNav.freshContext)
-      expect(fresh?.attributes('disabled')).toBeDefined()
-    }
-  })
-
-  it('有上下文用量时显示用量和压缩', () => {
-    seedContext(8_300)
-    const wrapper = mountTopNav({ chatSid: 'chat-1' })
-    expect(wrapper.get('.context-head').text()).toContain('8.3k / 100k')
-    expect(wrapper.get('.context-head').text()).toContain('8%')
-    const texts = wrapper.findAll('.menu-item').map((item) => item.text())
-    expect(texts).toContain(zhCN.assistant.topNav.compact)
-    expect(wrapper.find('.more-dot').exists()).toBe(false)
-  })
-
-  it('上下文用到 80% 在「更多」上亮点', () => {
+  // 原来「⋯」按钮上的那个点：面板开着时上下文块就在眼前，不用再提醒
+  it('面板收起且上下文用到 80% 时，开关上亮点', async () => {
     seedContext(85_000)
-    expect(mountTopNav({ chatSid: 'chat-1' }).find('.more-dot').exists()).toBe(true)
+    const wrapper = mountTopNav({ showActivityToggle: true, chatSid: 'chat-1' })
+    expect(wrapper.find('.toggle-dot').exists()).toBe(false)
+    await wrapper.get('.panel-toggle').trigger('click')
+    expect(wrapper.find('.toggle-dot').exists()).toBe(true)
   })
 
-  it('正在生成时压缩置灰', () => {
+  it('用量不高时收起也不亮点', async () => {
     seedContext(8_300)
-    const compact = mountTopNav({ chatSid: 'chat-1', running: true })
-      .findAll('.menu-item')
-      .find((item) => item.text() === zhCN.assistant.topNav.compact)
-    expect(compact?.attributes('disabled')).toBeDefined()
+    const wrapper = mountTopNav({ showActivityToggle: true, chatSid: 'chat-1' })
+    await wrapper.get('.panel-toggle').trigger('click')
+    expect(wrapper.find('.toggle-dot').exists()).toBe(false)
   })
 
-  it('点击「侧边问一句」会发出 side-question', async () => {
-    const wrapper = mountTopNav()
-    const sideQuestion = wrapper
-      .findAll('.menu-item')
-      .find((item) => item.text() === zhCN.assistant.sideQuestion.open)
-
-    expect(sideQuestion).toBeDefined()
-    await sideQuestion!.trigger('click')
-    expect(wrapper.emitted('side-question')).toHaveLength(1)
+  it('顶栏不再有工程胶囊和「⋯」菜单', () => {
+    const wrapper = mountTopNav({ showActivityToggle: true, chatSid: 'chat-1' })
+    expect(wrapper.findComponent({ name: 'SessionProjectChip' }).exists()).toBe(false)
+    expect(wrapper.find('.more-btn').exists()).toBe(false)
   })
 
-  it('把 chatSid 透传给 SessionProjectChip 和 EditorStatusMonitor', () => {
-    const chipStub = {
-      name: 'SessionProjectChip',
-      props: { chatSid: { type: String, default: '' } },
-      template: '<div />'
-    }
+  it('把 chatSid 透传给 EditorStatusMonitor', () => {
     const monitorStub = {
       name: 'EditorStatusMonitor',
       props: { chatSid: { type: String, default: '' } },
@@ -127,19 +75,8 @@ describe('TopNav', () => {
     }
     const wrapper = mount(TopNav, {
       props: { chatSid: 'chat-7' },
-      global: {
-        stubs: {
-          SessionProjectChip: chipStub,
-          EditorStatusMonitor: monitorStub,
-          AppDropdown: passthrough,
-          AppMenu: passthrough,
-          AppMenuItem: menuItem,
-          AppMenuDivider: true
-        }
-      }
+      global: { stubs: { EditorStatusMonitor: monitorStub } }
     })
-
-    expect(wrapper.findComponent(chipStub).props('chatSid')).toBe('chat-7')
     expect(wrapper.findComponent(monitorStub).props('chatSid')).toBe('chat-7')
   })
 })
