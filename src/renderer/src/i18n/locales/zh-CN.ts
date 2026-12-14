@@ -285,6 +285,7 @@ export default {
       install: '一键接入',
       // 自动探测只认标准安装位置，便携版和装在别处的要有一条出路
       choose: '选择…',
+      choosePython: '选择 Python…',
       // 装一次要几分钟。静默的界面会被当成死了，然后用户去点第二次
       working: '安装中，需要几分钟…',
       loading: '正在检查 Blender 与安装所需的组件…',
@@ -326,7 +327,8 @@ export default {
         },
         python: {
           missing: '未找到 Python。官方服务基于 Python 运行，需要 3.11 或更高版本（python.org）。',
-          tooOld: '本机版本为 {found}，官方服务需要 Python 3.11 或更高版本（python.org）。'
+          tooOld: '本机版本为 {found}，官方服务需要 Python 3.11 或更高版本（python.org）。',
+          invalid: '无法运行所选文件，它不是可用的 Python：{path}'
         }
       }
     },

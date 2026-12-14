@@ -178,22 +178,30 @@ export function registerAgentV3McpIPC(): void {
   //
   // 探之前先从注册表刷新 PATH：用户照着提示装好 Git / Python 回来，
   // 不用重启盒子就能被认出来（见 services/systemPath.ts）
-  ipcMain.handle('agent-v3:mcp:blender-status', async () => {
-    try {
-      const { inspectBlenderSetup } = await import(
-        '../agent-v3/capabilities/mcp/blenderSetupRuntime'
-      )
-      const { refreshProcessPath } = await import('../services/systemPath')
-      await refreshProcessPath()
-      return { success: true, status: await inspectBlenderSetup() }
-    } catch (error) {
-      return { success: false, error: (error as Error).message }
+  //
+  // `pythonPath` 是用户在界面上手选的那个 Python，带上它就只认这一个
+  ipcMain.handle(
+    'agent-v3:mcp:blender-status',
+    async (_event, args: { pythonPath?: string } = {}) => {
+      try {
+        const { inspectBlenderSetup, currentEnvironment } = await import(
+          '../agent-v3/capabilities/mcp/blenderSetupRuntime'
+        )
+        const { refreshProcessPath } = await import('../services/systemPath')
+        await refreshProcessPath()
+        return {
+          success: true,
+          status: await inspectBlenderSetup(currentEnvironment(args.pythonPath))
+        }
+      } catch (error) {
+        return { success: false, error: (error as Error).message }
+      }
     }
-  })
+  )
 
   ipcMain.handle(
     'agent-v3:mcp:blender-setup',
-    async (_event, args: { blenderPath?: string } = {}) => {
+    async (_event, args: { blenderPath?: string; pythonPath?: string } = {}) => {
       try {
         const { runBlenderSetup } = await import('../agent-v3/capabilities/mcp/blenderSetupRuntime')
         const { refreshProcessPath } = await import('../services/systemPath')

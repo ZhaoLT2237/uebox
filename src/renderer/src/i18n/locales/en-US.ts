@@ -283,6 +283,7 @@ export default {
       install: 'Connect',
       // Detection only covers standard install locations; portable installs need a way out.
       choose: 'Choose…',
+      choosePython: 'Choose Python…',
       // It takes minutes. A silent UI looks dead, and the user clicks again.
       working: 'Installing, this takes a few minutes…',
       loading: 'Checking Blender and the components the install needs…',
@@ -321,7 +322,8 @@ First work out why the install failed from the output above. If you can run comm
           missing:
             'No Python found. The official server runs on Python 3.11 or newer (python.org).',
           tooOld:
-            'This machine has {found}; the official server needs Python 3.11 or newer (python.org).'
+            'This machine has {found}; the official server needs Python 3.11 or newer (python.org).',
+          invalid: 'The selected file could not be run as Python: {path}'
         }
       }
     },

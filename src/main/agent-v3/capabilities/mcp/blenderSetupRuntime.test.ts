@@ -576,3 +576,33 @@ describe('替用户开启「允许在线访问」', () => {
     expect(enable).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * 自动探测认不出的 Python（装在别处、没进 PATH、没在注册表登记），
+ * 用户在界面上手选。选了就只认那一个。
+ */
+describe('手选的 Python', () => {
+  it('问不出版本时如实报缺，不拿别处探到的 Python 顶上', async () => {
+    const picked = join(root, 'not-python.exe')
+    writeFileSync(picked, '')
+    const status = await inspectBlenderSetup({ ...windows, pythonPath: picked })
+    expect(status.prerequisites.find((item) => item.id === 'python')).toMatchObject({
+      ok: false,
+      problem: 'missing'
+    })
+  })
+
+  it('安装时用的也是所选的那个：不能用就不跑脚本', async () => {
+    const blender = join(root, 'blender-picked.exe')
+    writeFileSync(blender, '')
+    const picked = join(root, 'not-python.exe')
+    writeFileSync(picked, '')
+    const fake = fakeInstaller()
+    const result = await runBlenderSetup({ blenderPath: blender, pythonPath: picked }, windows, {
+      ...fake,
+      probeVersion: async () => undefined
+    })
+    expect(result.success).toBe(false)
+    expect(fake.calls).toBe(0)
+  })
+})

@@ -1722,9 +1722,10 @@ const api = {
       epicSetup: (args: { connectionId: string }) =>
         ipcRenderer.invoke('agent-v3:mcp:epic-setup', args),
       /** 官方 Blender Lab MCP 的前置依赖与配置状态 */
-      blenderStatus: () => ipcRenderer.invoke('agent-v3:mcp:blender-status'),
+      blenderStatus: (args: { pythonPath?: string } = {}) =>
+        ipcRenderer.invoke('agent-v3:mcp:blender-status', args),
       /** 一键装官方 Blender Lab MCP 并写进配置 */
-      blenderSetup: (args: { blenderPath?: string } = {}) =>
+      blenderSetup: (args: { blenderPath?: string; pythonPath?: string } = {}) =>
         ipcRenderer.invoke('agent-v3:mcp:blender-setup', args),
       /** 用 winget 装 Blender 接入缺的 Git / Python */
       blenderInstallPrereqs: (args: { ids: Array<'git' | 'python'> }) =>

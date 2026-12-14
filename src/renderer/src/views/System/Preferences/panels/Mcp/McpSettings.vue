@@ -496,6 +496,13 @@ const blenderLoading = ref(true)
  */
 const pickedBlender = ref('')
 
+/**
+ * 用户自己指的那个 Python。理由同 `pickedBlender`：自动探测认不出来时
+ * （装在别处、没进 PATH、没在注册表登记），这是唯一的出路。
+ * 指了之后检测只认这一个，版本不够会如实报出来。
+ */
+const pickedPython = ref('')
+
 /** 装的时候用哪个 Blender：用户指的优先 */
 const blenderTarget = computed(() => pickedBlender.value || blender.value?.blenderPath || '')
 
@@ -629,12 +636,40 @@ async function chooseBlender(): Promise<void> {
   }
 }
 
+/** 让用户自己指一个 Python 解释器，指完马上重新检测它的版本 */
+async function choosePython(): Promise<void> {
+  try {
+    const result = await window.api.dialog.showOpenDialog({
+      properties: ['openFile'],
+      // macOS 上的 python3 没有扩展名，加过滤器就选不中
+      ...(window.api.platform === 'win32'
+        ? { filters: [{ name: 'Python', extensions: ['exe'] }] }
+        : {})
+    })
+    const picked = result.canceled ? '' : (result.filePaths?.[0] ?? '')
+    if (!picked) return
+    pickedPython.value = picked
+    await refreshBlender()
+  } catch (error) {
+    console.warn('[MCP] 选择 Python 失败:', error)
+  }
+}
+
+/** Python 那一项缺着（或者手选的那个不能用），要给「选择 Python…」 */
+const needsPythonPicker = computed(
+  () => pickedPython.value !== '' || blenderBlockers.value.some((item) => item.id === 'python')
+)
+
 /** 一条前置渲染成一行人话。`found` 原样带上，「4.5，需要 5.1+」才指得出下一步 */
 function prerequisiteLabel(item: {
   id: 'blender' | 'git' | 'python'
   found?: string
   problem?: 'missing' | 'too-old'
 }): string {
+  // 手选的文件问不出版本：说「未找到 Python」会让人以为没选上
+  if (item.id === 'python' && item.problem === 'missing' && pickedPython.value) {
+    return t('mcp.blenderSetup.prereq.python.invalid', { path: pickedPython.value })
+  }
   const key = item.problem === 'too-old' ? 'tooOld' : 'missing'
   return t(`mcp.blenderSetup.prereq.${item.id}.${key}`, { found: item.found ?? '' })
 }
@@ -643,7 +678,7 @@ async function refreshBlender(): Promise<void> {
   blenderLoading.value = true
   blenderError.value = ''
   try {
-    const result = await mcpClientAPI.blenderStatus()
+    const result = await mcpClientAPI.blenderStatus(pickedPython.value || undefined)
     blender.value = result.success ? result.status : undefined
     // 主进程报的错照样要显示 —— 开发时最常见的是主进程没重启，
     // 新 IPC 通道压根不存在，吞掉就又成了那片没有原因的空白
@@ -752,7 +787,10 @@ async function setupBlender(): Promise<void> {
   blenderBusy.value = true
   blenderMessage.value = ''
   try {
-    const result = await mcpClientAPI.blenderSetup(blenderTarget.value)
+    const result = await mcpClientAPI.blenderSetup(
+      blenderTarget.value,
+      pickedPython.value || undefined
+    )
     // message 由主进程给：这次是装好了、缺前置、还是脚本自己挂了，
     // 只有它知道；渲染层照 state 猜会和实际发生的事对不上
     blenderMessage.value = result.message ?? result.error ?? ''
@@ -1549,6 +1587,18 @@ onMounted(load)
                   @click="chooseBlender"
                 >
                   {{ t('mcp.blenderSetup.choose') }}
+                </AppButton>
+              </div>
+
+              <div v-if="needsPythonPicker" class="engine-row">
+                <code v-if="pickedPython">{{ pickedPython }}</code>
+                <AppButton
+                  variant="soft"
+                  size="medium"
+                  :disabled="blenderBusy || blenderLoading"
+                  @click="choosePython"
+                >
+                  {{ t('mcp.blenderSetup.choosePython') }}
                 </AppButton>
               </div>
 

@@ -342,12 +342,16 @@ export const mcpClientAPI = {
   epicSetup(connectionId: string) {
     return window.api.agentV3.mcp.epicSetup({ connectionId })
   },
-  blenderStatus() {
-    return window.api.agentV3.mcp.blenderStatus()
+  /** `pythonPath`：用户手选的 Python，带上就只认这一个 */
+  blenderStatus(pythonPath?: string) {
+    return window.api.agentV3.mcp.blenderStatus(pythonPath ? { pythonPath } : {})
   },
   /** 装一次要几分钟：要 git fetch、建 venv、pip 装依赖、再起两次后台 Blender */
-  blenderSetup(blenderPath?: string) {
-    return window.api.agentV3.mcp.blenderSetup(blenderPath ? { blenderPath } : {})
+  blenderSetup(blenderPath?: string, pythonPath?: string) {
+    return window.api.agentV3.mcp.blenderSetup({
+      ...(blenderPath ? { blenderPath } : {}),
+      ...(pythonPath ? { pythonPath } : {})
+    })
   },
   /** 用 winget 装缺的 Git / Python，一个几分钟；装 Git 会弹一次管理员确认 */
   blenderInstallPrereqs(ids: Array<'git' | 'python'>) {

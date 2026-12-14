@@ -18,7 +18,7 @@
 
 import { execFile } from 'child_process'
 import { existsSync, promises as fs, readFileSync } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
 import { promisify } from 'util'
 import { app } from 'electron'
 
@@ -182,7 +182,9 @@ function newerThan(a: Version, b: Version | undefined): boolean {
  * 装了 5.1 和 5.4 的机器会把插件装进 5.1 —— 扩展是按 Blender 版本分开存的，
  * 用户打开 5.4 时桥根本不在。
  *
- * 代价是每个候选都要问一次版本，不再中途返回。几个 `--version` 而已。
+ * 代价是每个候选都要问一次版本，不再中途返回。几个 `--version` 一起问：
+ * Python 的候选加上注册表能有十来个，WindowsApps 里的别名每个要一两秒，
+ * 挨个问会让设置页卡在「检查中」十几秒。
  */
 async function checkVersioned(
   id: 'blender' | 'python',
@@ -196,8 +198,11 @@ async function checkVersioned(
   // 「找到 4.5，需要 5.1+」，而不是「没找到 Blender」
   let tooOld: { version: Version; item: BlenderPrerequisite } | undefined
 
-  for (const candidate of candidates) {
-    const output = await probeVersionOutput(candidate, versionArgs)
+  const outputs = await Promise.all(
+    candidates.map((candidate) => probeVersionOutput(candidate, versionArgs))
+  )
+  for (const [index, candidate] of candidates.entries()) {
+    const output = outputs[index]
     if (!output) continue
 
     const version = parseVersion(output, name)
@@ -235,13 +240,79 @@ async function checkGit(): Promise<BlenderPrerequisite> {
  * （打开应用商店、不打印版本号）。第一版漏了它，注释却写着「`py` 启动器
  * 单独一支」—— 于是一台装着好好的 Python 3.13 的机器被判「没找到 Python」，
  * 而 Python 这一项又没有「选择…」那样的手动出路，等于永久锁死。
+ *
+ * 用户在界面上手选了就只认那一个：他指的就是要用的，版本不够也要如实说
+ * 「所选的是 3.9」，不能悄悄换成别处探到的另一个。
  */
 async function pythonCandidates(
   platform: NodeJS.Platform,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  picked?: string
 ): Promise<string[]> {
+  if (picked) return looksLikePython(picked) && existsSync(picked) ? [picked] : []
   if (platform !== 'win32') return ['python3', 'python']
-  return ['py', 'python', 'python3', ...(await windowsUserPythons(env))]
+  const all = [
+    'py',
+    'python',
+    'python3',
+    ...(await windowsUserPythons(env)),
+    ...(await registeredPythons())
+  ]
+  // 同一个 exe 在 PATH、用户目录、注册表里可能各出现一次，只问一遍
+  return all.filter(
+    (exe, index) => all.findIndex((other) => other.toLowerCase() === exe.toLowerCase()) === index
+  )
+}
+
+/**
+ * 手选的文件名像不像 Python 解释器（`python.exe`、`python3.13.exe`、`py.exe`、`python3`）。
+ *
+ * 不像就不去跑它：检测是拿 `--version` 把文件**运行起来**问，选错成
+ * `notepad.exe` 会真的弹出一个记事本，再挂满二十秒的超时。
+ */
+function looksLikePython(path: string): boolean {
+  const name = basename(path)
+  return /^(python(3(\.\d+)?)?|py)(\.exe)?$/i.test(name)
+}
+
+/**
+ * 注册表里登记过的 Python（PEP 514，`py` 启动器和 VS Code 都按这个找）。
+ *
+ * 按用户目录猜只认得 python.org 的默认位置。装给所有用户（`C:\Program Files\
+ * Python313`）、装到自定义目录、Python 安装管理器（pymanager）装的、uv 装的、
+ * Anaconda 勾了注册的，都不在那里，又常常不进 PATH —— 但它们都会在
+ * `Software\Python\<公司>\<版本>\InstallPath` 下登记自己。
+ *
+ * 用 PowerShell 读而不用 `reg query`：后者往管道里写的是系统代码页，
+ * 中文路径会读成乱码（和 `resolveInterpreterPath` 那次是同一个坑）。
+ */
+async function registeredPythons(): Promise<string[]> {
+  const script = [
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    "foreach ($root in 'HKCU:\\Software\\Python','HKLM:\\Software\\Python','HKLM:\\Software\\WOW6432Node\\Python') {",
+    '  foreach ($company in Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue) {',
+    '    foreach ($tag in Get-ChildItem -LiteralPath $company.PSPath -ErrorAction SilentlyContinue) {',
+    "      $p = Get-ItemProperty -LiteralPath (Join-Path $tag.PSPath 'InstallPath') -ErrorAction SilentlyContinue",
+    '      if (-not $p) { continue }',
+    '      if ($p.ExecutablePath) { [Console]::Out.WriteLine($p.ExecutablePath) }',
+    "      elseif ($p.'(default)') { [Console]::Out.WriteLine((Join-Path $p.'(default)' 'python.exe')) }",
+    '    }',
+    '  }',
+    '}'
+  ].join('\n')
+  try {
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { timeout: VERSION_PROBE_TIMEOUT_MS, windowsHide: true, encoding: 'utf8' }
+    )
+    return stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((exe) => exe && existsSync(exe))
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -314,11 +385,12 @@ async function resolveInterpreterPath(exe: string): Promise<string | undefined> 
  */
 async function checkPython(
   platform: NodeJS.Platform,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  picked?: string
 ): Promise<BlenderPrerequisite> {
   const found = await checkVersioned(
     'python',
-    await pythonCandidates(platform, env),
+    await pythonCandidates(platform, env, picked),
     ['--version'],
     'Python',
     MIN_PYTHON_VERSION
@@ -336,14 +408,17 @@ export interface BlenderSetupEnvironment {
   home: string
   /** 随包的官方源码 zip。有它就不需要 Git */
   sourceArchive?: string
+  /** 用户在界面上手选的 Python。有它就只认这一个，不再自动探 */
+  pythonPath?: string
 }
 
-function currentEnvironment(): BlenderSetupEnvironment {
+export function currentEnvironment(pythonPath?: string): BlenderSetupEnvironment {
   return {
     platform: process.platform,
     env: process.env,
     home: app.getPath('home'),
-    sourceArchive: bundledSourceArchive()
+    sourceArchive: bundledSourceArchive(),
+    ...(pythonPath?.trim() ? { pythonPath: pythonPath.trim() } : {})
   }
 }
 
@@ -362,7 +437,7 @@ export async function checkPrerequisites(
   return Promise.all([
     checkVersioned('blender', candidates, ['--version'], 'Blender', MIN_BLENDER_VERSION),
     ...(environment.sourceArchive ? [] : [checkGit()]),
-    checkPython(platform, env)
+    checkPython(platform, env, environment.pythonPath)
   ])
 }
 
@@ -548,7 +623,7 @@ export interface BlenderSetupResult {
  * 再点一次就补上了。
  */
 export async function runBlenderSetup(
-  args: { blenderPath?: string } = {},
+  args: { blenderPath?: string; pythonPath?: string } = {},
   environment: BlenderSetupEnvironment = currentEnvironment(),
   deps: BlenderSetupDeps = {}
 ): Promise<BlenderSetupResult> {
@@ -566,7 +641,10 @@ export async function runBlenderSetup(
   // 自己探，不复用 `inspectBlenderSetup` 的返回值 —— 已经配过的机器上那边
   // 会短路成空列表，拿它当前置检查会让每一次「重装修一修」都卡在
   // 「没找到 Python」，而插件装坏的用户正是靠这条路修回来的
-  const prerequisites = await checkPrerequisites(environment)
+  const pickedPython = args.pythonPath?.trim()
+  const prerequisites = await checkPrerequisites(
+    pickedPython ? { ...environment, pythonPath: pickedPython } : environment
+  )
 
   const blenderPath =
     args.blenderPath?.trim() || prerequisites.find((item) => item.id === 'blender')?.path

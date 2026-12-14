@@ -3925,13 +3925,13 @@ declare global {
           statuses?: McpServerStatus[]
         }>
         /** 官方 Blender Lab MCP 的前置依赖与配置状态 */
-        blenderStatus: () => Promise<{
+        blenderStatus: (args?: { pythonPath?: string }) => Promise<{
           success: boolean
           error?: string
           status?: BlenderSetupStatusView
         }>
         /** 一键装官方 Blender Lab MCP 并写进配置。装一次要几分钟 */
-        blenderSetup: (args?: { blenderPath?: string }) => Promise<{
+        blenderSetup: (args?: { blenderPath?: string; pythonPath?: string }) => Promise<{
           success: boolean
           /** 主进程给的那句话：它才知道这次是装好了、缺前置、还是装挂了 */
           message?: string

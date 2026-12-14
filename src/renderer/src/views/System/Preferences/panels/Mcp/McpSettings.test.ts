@@ -1802,3 +1802,80 @@ describe('一键接入 Blender', () => {
     expect(wrapper.text()).toContain('安装未完成：网络连不上。')
   })
 })
+
+/**
+ * 自动探测认不出 Python 时，没有手选这条路就等于永久锁死 ——
+ * 真实反馈：「装了更高版本，怎么都检测不到」。
+ */
+describe('Blender 接入：手选 Python', () => {
+  function pythonButton(wrapper: Wrapper): ReturnType<Wrapper['find']> | undefined {
+    return wrapper
+      .findAll('.builtin.blender button')
+      .find((button) => button.text() === '选择 Python…')
+  }
+
+  it('缺 Python 时给「选择 Python…」，选完按所选路径重新检测', async () => {
+    const wrapper = await mountPanel()
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['D:/Py/python.exe'] })
+    await pythonButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(blenderStatus).toHaveBeenLastCalledWith({ pythonPath: 'D:/Py/python.exe' })
+    expect(wrapper.find('.builtin.blender').text()).toContain('D:/Py/python.exe')
+  })
+
+  it('所选文件不能用时点名说那个文件，不说「未找到 Python」', async () => {
+    const wrapper = await mountPanel()
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['D:/tools/notepad.exe'] })
+    await pythonButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    const text = wrapper.find('.builtin.blender').text()
+    expect(text).toContain('无法运行所选文件，它不是可用的 Python：D:/tools/notepad.exe')
+    expect(text).not.toContain('未找到 Python')
+  })
+
+  it('Python 齐了就不出现这个按钮', async () => {
+    blenderStatus.mockResolvedValue({
+      success: true,
+      status: {
+        state: 'ready',
+        prerequisites: [
+          { id: 'blender', ok: true, path: 'C:/b/blender.exe' },
+          { id: 'python', ok: true, path: 'C:/py/python.exe' }
+        ],
+        blenderPath: 'C:/b/blender.exe',
+        installRoot: 'C:/fake/BlenderMcp'
+      }
+    })
+    const wrapper = await mountPanel()
+    expect(pythonButton(wrapper)).toBeUndefined()
+  })
+
+  it('一键接入时把所选的 Python 一起交给主进程', async () => {
+    const wrapper = await mountPanel()
+    blenderStatus.mockResolvedValue({
+      success: true,
+      status: {
+        state: 'ready',
+        prerequisites: [
+          { id: 'blender', ok: true, path: 'C:/b/blender.exe' },
+          { id: 'python', ok: true, path: 'D:/Py/python.exe' }
+        ],
+        blenderPath: 'C:/b/blender.exe',
+        installRoot: 'C:/fake/BlenderMcp'
+      }
+    })
+    blenderSetup.mockResolvedValue({ success: false, message: 'x' })
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['D:/Py/python.exe'] })
+    await pythonButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    await wrapper.find('.builtin.blender .row-action').trigger('click')
+    await flushPromises()
+    expect(blenderSetup).toHaveBeenCalledWith({
+      blenderPath: 'C:/b/blender.exe',
+      pythonPath: 'D:/Py/python.exe'
+    })
+  })
+})
