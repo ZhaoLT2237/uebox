@@ -2872,7 +2872,6 @@ provideOpenInBrowser(browserSessionId, selectBrowserPage)
   top: 0;
   left: 0;
   width: calc(100% - var(--space-2));
-  padding-top: var(--space-3);
   background: var(--color-bg-surface);
 }
 
