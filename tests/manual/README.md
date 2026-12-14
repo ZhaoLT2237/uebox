@@ -10,6 +10,11 @@ transcript 持久化、通道白名单。
 那个目录已被 `.gitignore` 忽略 —— **里面会有从真实配置拷过来的
 `ai-provider-secrets.bin`，绝对不能入库。**
 
+## door-bench/ · UEBOX CLI 真实工程基准
+
+[单门和 12 扇门的复现步骤](door-bench/README.md)。使用独立的 UE 5.7 第三人称工程、盒子配置和公开 CLI。
+产物在 `.tmp/door-bench/`。默认不调用模型。选跑客户端分类题或根据引擎读数修复会消耗对应的模型额度。
+
 ## smoke-ui.mjs
 
 ```bash
