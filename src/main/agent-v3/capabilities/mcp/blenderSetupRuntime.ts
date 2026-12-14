@@ -267,6 +267,10 @@ async function windowsUserPythons(env: NodeJS.ProcessEnv): Promise<string[]> {
     .filter((exe) => existsSync(exe))
 }
 
+/** 让解释器报出自己的绝对路径，按 UTF-8 字节写出（见 `resolveInterpreterPath`） */
+const RESOLVE_EXECUTABLE_SCRIPT =
+  "import sys; sys.stdout.buffer.write(sys.executable.encode('utf-8'))"
+
 /**
  * 把解释器问成绝对路径。
  *
@@ -279,12 +283,21 @@ async function windowsUserPythons(env: NodeJS.ProcessEnv): Promise<string[]> {
  *
  * 所以问解释器自己要 `sys.executable`：`py` 这种启动器也会如实报出它
  * 真正拉起来的那个 exe，比在 PATH 上猜可靠。
+ *
+ * ## 必须让 Python 按 UTF-8 吐路径
+ *
+ * Python 3.15 之前，stdout 接的是管道时按系统 ANSI 代码页编码，中文 Windows
+ * 上是 GBK；Node 按 UTF-8 解，中文就成了乱码，`existsSync` 判不存在。
+ * python.org 安装器默认装进 `C:\Users\<用户名>\...`，于是**用户名是中文的机器
+ * 上永远「未找到 Python」**，装多少遍都一样，而版本号那一步明明问出来了。
+ * 所以不 `print`，直接往 `stdout.buffer` 写 UTF-8 字节，不依赖环境变量。
  */
 async function resolveInterpreterPath(exe: string): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync(exe, ['-c', 'import sys; print(sys.executable)'], {
+    const { stdout } = await execFileAsync(exe, ['-c', RESOLVE_EXECUTABLE_SCRIPT], {
       timeout: VERSION_PROBE_TIMEOUT_MS,
-      windowsHide: true
+      windowsHide: true,
+      encoding: 'utf8'
     })
     const resolved = stdout.trim().split(/\r?\n/).pop()?.trim()
     return resolved && existsSync(resolved) ? resolved : undefined
