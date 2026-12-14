@@ -13,7 +13,12 @@ import {
 
 const require = createRequire(import.meta.url)
 const { createPackage } = require('@electron/asar')
-const { getMainFileMatchers, getNodeModuleFileMatcher } = require('app-builder-lib/out/fileMatcher')
+const {
+  getMainFileMatchers,
+  getNodeModuleFileMatcher,
+  getFileMatchers,
+  copyFiles
+} = require('app-builder-lib/out/fileMatcher')
 const config = require('js-yaml').load(readFileSync('electron-builder.yml', 'utf8'))
 const root = resolve('.')
 const temp = mkdtempSync(join(tmpdir(), 'packaged-content-'))
@@ -41,6 +46,35 @@ const mainFilter = getMainFileMatchers(
 const fileStat = { isDirectory: () => false }
 
 describe('installer file selection', () => {
+  it('ships the CLI runtime and its nested dependencies outside app.asar', async () => {
+    const source = join(temp, 'checkout')
+    const output = join(temp, 'resources')
+    const bundle = join(source, 'packages/cli/bundle')
+    const paths = [
+      'index.js',
+      'node_modules/@modelcontextprotocol/sdk/package.json',
+      'node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js',
+      'node_modules/express/node_modules/accepts/index.js',
+      'node_modules/express/LICENSE'
+    ]
+    for (const path of [...paths, 'node_modules/.package-lock.json', 'node_modules/.bin/tool']) {
+      const file = join(bundle, path)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, path)
+    }
+    const matchers = getFileMatchers(config, 'extraResources', output, {
+      defaultSrc: source,
+      macroExpander: (v: string) => v,
+      customBuildOptions: {},
+      globalOutDir: output
+    })
+    await copyFiles(matchers.filter((matcher: { from: string }) => matcher.from.startsWith(bundle)))
+    for (const path of paths) expect(readFileSync(join(output, 'cli', path), 'utf8')).toBe(path)
+    for (const name of ['.package-lock.json', '.bin/tool']) {
+      expect(() => readFileSync(join(output, 'cli/node_modules', name))).toThrow(/ENOENT/)
+    }
+  })
+
   it.each([
     'uploads/private.png',
     '.claude/settings.local.json',

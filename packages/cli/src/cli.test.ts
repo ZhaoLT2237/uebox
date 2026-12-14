@@ -268,7 +268,7 @@ describe('projects list', () => {
     const result = await run(['projects', 'list', '--json'], envFor(box))
 
     expect(JSON.parse(result.stdout).data.projects).toEqual([
-      { name: 'Demo', path: 'D:/Games/Demo', connectionId: 'c1' }
+      { name: 'Demo', path: 'D:/Games/Demo', connectionId: 'c1', engineVersion: '5.5' }
     ])
   })
 })

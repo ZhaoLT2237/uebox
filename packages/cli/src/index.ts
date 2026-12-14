@@ -73,7 +73,8 @@ async function main(): Promise<void> {
 
   const result = await run(process.argv.slice(2), process.env, {
     progress: (message) => process.stderr.write(`… ${message}\n`),
-    readStdin
+    // hook 用 Claude Code 的协议读流，参数文件与任务正文走 toolArgs 的限长读取。
+    ...(argv.includes('--hook') ? { readStdin } : {})
   })
   // 中断后调用被取消时 `run` 也会收尾出一个信封，那不是真实结局：保持 130、不输出
   if (cancelSent) return

@@ -3,8 +3,9 @@
 从终端调用虚幻引擎能力。给外部 Agent（Codex、Claude Code 等）、自动化脚本和 CI 用。
 
 English TL;DR: `uebox` is a standalone CLI that connects to a running Unreal Box over local
-loopback. `uebox tools call` runs one of the box's tools; `uebox ask` hands a whole task to
-the box's own agent. Read-only unless you pass `--allow-write`. No setup step. Exit codes
+loopback. Use `uebox projects wait` to wait for the editor, `uebox tools call` for one tool,
+`uebox tools batch` for ordered steps, and `uebox ask` for the box's agent. Preview any of
+the last three with `--dry-run`. Read-only unless you pass `--allow-write`. Exit codes
 are meaningful; `--json` prints exactly one JSON object on stdout. Full help:
 `uebox --help --lang en-US`.
 
@@ -17,9 +18,10 @@ are meaningful; `--json` prints exactly one JSON object on stdout. Full help:
 `uebox` 自己不连引擎。它把命令交给正在运行的虚幻盒子，盒子再发给打开着的编辑器。
 所以用它之前，盒子要开着。
 
-两种用法：
+三种用法：
 
 - **`tools call`**：调盒子的某一个工具，零件照原样递过去。你知道每一步该调什么时用。
+- **`tools batch`** 适合步骤明确、需要先检查条件再继续的脚本。
 - **`ask`**：把一句话交给盒子自己的 Agent，它想步骤、做完、交回结论。给脚本和批处理用。
 
 和 [MCP](../../website/guide/mcp.md) 的分工：MCP 把工具交给自己有大脑的客户端；CLI
@@ -30,16 +32,20 @@ are meaningful; `--json` prints exactly one JSON object on stdout. Full help:
 
 ## 命令一览
 
-常用的七条，外加外部团队的 `team` 一组（见下文「外部团队」）：
+常用命令如下。外部团队见下文的 `team` 一组。
 
 | 命令                        | 作用                                            |
 | --------------------------- | ----------------------------------------------- |
 | `uebox ask "<任务>"`        | 把任务交给盒子自己的 Agent，返回结论            |
 | `uebox doctor`              | 逐层体检：连接、接口契约、工具范围、工程注册    |
 | `uebox projects list`       | 列出已登记且在线的 UE 工程                      |
+| `uebox projects wait`       | 等待指定工程握手，返回连接 ID 和引擎版本        |
+| `uebox tools coverage`      | 按领域统计目录权限和结构化回执覆盖情况          |
+| `uebox blueprint impact`    | 对照当前编辑器中的蓝图实例和类默认值            |
 | `uebox tools list`          | 列出可调用的工具（加 `--allow-write` 含写工具） |
 | `uebox tools show <名>`     | 某个工具的完整说明和输入 schema                 |
 | `uebox tools call <名>`     | 调用一个工具                                    |
+| `uebox tools batch`         | 预检整份计划，按顺序执行并核对回执              |
 | `uebox viewport screenshot` | 把视口画面存成 PNG 文件                         |
 
 通用选项：`--json`、`--project <路径>`、`--allow-write`、`--timeout <秒>`（整条命令的期限，默认 120）、
@@ -77,6 +83,7 @@ uebox doctor --config "C:\Users\你\AppData\Roaming\unreal-box\mcp-server.json"
 ```bash
 uebox ask "列出当前关卡里所有点光源和它们的强度"
 uebox ask "把所有点光源的强度调低一半" --allow-write --json
+uebox ask --prompt-file review.txt --namespace ue.actor,ue.editor --dry-run --json
 ```
 
 背后是盒子的 `task` 工具，不带历史对话。四条规矩：
@@ -91,7 +98,12 @@ uebox ask "把所有点光源的强度调低一半" --allow-write --json
 默认用盒子里配置的模型。盒子里配了多个模型时，用 `--model <id>` 指定一个，id 写错了报错里会列出可选的；
 只配了一个模型时 `--model` 直接报用法错误。费用记在实际用的模型上。
 
-`uebox tools call task` 会被拒绝：直接调不带上面的范围限制。
+`--prompt-file` 接受 UTF-8 文本文件，写 `-` 从标准输入读，不能再给位置参数正文。
+`--namespace` 传逗号分隔的准确名称，只能缩小当前范围。没有工程连接时不派发引擎命名空间。
+盒子仍可提供内置技能和结果查询工具。`--dry-run` 返回目标、只读状态、请求的命名空间和模型 ID，
+不会派发任务或调用模型。模型 ID 的有效性由盒子在实际派发时检查。
+
+`tools call` 和 `tools batch` 均不能直接派发 `task`。
 
 ## acp
 
@@ -110,15 +122,17 @@ External Agent，打开开关，Agent 选 Custom，程序填 `uebox.cmd` 的完�
 ```bash
 uebox projects list --json
 uebox tools list --search blueprint --json
+uebox tools list --all --namespace ue.actor --json
 uebox tools show ue_get_actor --json
 uebox tools call ue_get_selection --json
 uebox tools call ue_get_actor --args-file ./query.json --json
 uebox viewport screenshot --output ./artifacts/viewport.png --json
 ```
 
-判据一句话：**盒子自己的 AI 助手能用的，这里加 `--allow-write` 都能调** —— 搜素材库
-（`search_assets`）、把素材库资产导进工程（`project_manage`）、整理工程库
-（`project_organize`）都在里面。
+`--all` 只改变列表显示范围。每个工具的 `access` 是只读（`read`）、需授权写入（`write`）
+或受限（`blocked`）。`callable` 表示当前开关下的清单权限，受限原因在 `reason`。
+`--search` 匹配名字、命名空间和描述，可叠加 `--namespace` 精确筛选。
+重开崩溃编辑器（`ue_session_health` 的 `relaunch_crashed_editor: true`）也需要 `--allow-write`。
 
 复杂参数写成 JSON 文件用 `--args-file`，可以躲开各家 shell 的引号差异；写 `-` 表示从
 标准输入读。
@@ -133,6 +147,67 @@ uebox tools call ue_get_actor --args '{\"name\":\"Floor\"}'
 ```bat
 uebox tools call ue_get_actor --args "{""name"":""Floor""}"
 ```
+
+## 检查蓝图改动是否影响已有实例
+
+```powershell
+uebox tools coverage --json
+uebox blueprint impact --limit 25 --json
+uebox blueprint impact /Game/Doors/BP_Door --properties OpenAngle,UseDistance --json
+```
+
+`tools coverage` 只统计当前连接实际公开的工具，按命名空间列出只读、需写权限、禁用和声明支持结构化回执的数量。
+旧盒子没有声明时计入 `unknownResult`。用 `tools list --all` 或 `tools show <name>` 查看单项的 `structuredResult`。
+清单不验证安装在工程中的插件版本或运行效果。
+
+`blueprint impact` 是只读工具 `blueprint_impact` 的快捷入口。使用更新后的盒子和工程插件。指定蓝图时用完整包路径，
+只匹配这个类的直接实例。省略包路径则扫描当前编辑器世界中已加载的蓝图实例，排除 PIE 和未加载分区。
+默认发现最多 24 个可编辑标量，包含原生父类定义的游戏属性，跳过引擎通用字段。也可显式指定最多 24 个属性。
+每页默认 25 个实例，上限 100。使用 `data.next_offset` 继续传 `--offset`，直到它为 `null`。翻页期间请保持关卡不变。
+
+1. 改前保存每个 `path` 的 `values`。其中 `default` 和 `actual` 是 UE 文本，`different` 是引擎比较结果。
+2. 编译后重查。原本不同的值可能出自设计或构造脚本，先保留。原本相同也不能证明实例会跟着默认值变。
+3. `different_instances` 和 `incomplete_instances` 只统计本页。零匹配、分页、未读出任何值、`unavailable` 有缺项或
+   `properties_truncated` 为真时，`complete` 为假。单页完整也只说明读到了当前范围，游戏行为还要试玩。
+4. 用 `ue_playtest` 核实 `ran`、`ended_by`、`levels.persistent.package` 和 `error_count`。
+   再核实任务对应的运行时观测，保存重开后复测。仅有零报错不足以判定玩法正确。
+
+## 预检和批处理
+
+编辑器启动后，可等待指定工程连上，再用[只读示例](skills/uebox/assets/inspect.json)查看当前选择和最近五条撤销记录。
+以下路径相对本目录。脚本中每条命令退出码为 0 再继续。
+
+```bash
+uebox projects wait --project "D:/Games/Demo" --timeout 180 --json
+uebox tools batch --project "D:/Games/Demo" --args-file skills/uebox/assets/inspect.json --dry-run --json
+uebox tools batch --project "D:/Games/Demo" --args-file skills/uebox/assets/inspect.json --json
+```
+
+`projects wait` 不启动工程，只等待握手。无法唯一确定目标时立即退出 5，超时退出 7。
+单步也可以预检，例如 `uebox tools call ue_set_transform --args-file move.json --dry-run --json`。
+预检会读取当前清单，按需查询连接，核对输入 schema 和目标。预览写工具无需开写权限，
+看 `data.requiresAllowWrite` 即可。它不会执行计划中的步骤，也无法预测业务结果。
+
+计划可用 `--args`、`--args-file` 或 `--args-file -` 传入，输入上限为 1 MiB。
+下面这份计划只有在选中一个 Actor 时才会继续第二步。
+
+```json
+{
+  "steps": [
+    { "name": "ue_get_selection", "expect": { "selectedActorCount": 1 } },
+    { "name": "ue_undo_history", "args": { "limit": 5 } }
+  ]
+}
+```
+
+- 每批 1–64 步，共用一次连接和总期限。写权限只能由命令行的 `--allow-write` 提供。
+  执行前重新检查整批，任何一步的工具、权限、输入定义或目标不合要求，整批都不开始。
+- 依赖编辑器的步骤固定到同一工程路径。库工具按自身参数选资产和工程，`--project` 不会重写这些参数。
+- 可选 `expect` 逐项核对 `structured` 顶层字段，字段值按完整 JSON 比较。明确无结构化回执的步骤会在预检时被拒绝。缺字段、只有文本、
+  值不符都会停止。没有声明的字段不参与。预检只检查格式，正式调用后才核对值。
+- 成功时读 `data.results`。一旦工具报错、超时或核对失败就停止，不重试、不回滚。
+  读 `error.batch.phase`、`stoppedAt`（从 1 起）、`completed`、`skipped` 和 `results`。
+  核对失败的那一步也会保留实际回执。工具内部的部分失败若只写在文本里，仍需查看 `content`。
 
 ## 外部团队
 

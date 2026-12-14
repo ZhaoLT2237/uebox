@@ -1,6 +1,6 @@
 ---
 name: uebox
-description: Drive Unreal Box and a running Unreal Engine editor from the terminal through the `uebox` CLI — check the connection, pick the target project, call any of the box's tools (read selection and actors, move/spawn/delete actors, search the asset library, import library assets into a project), save viewport screenshots, or hand a whole task to the box's own agent with `uebox ask`. Use when the task needs the live state of an open UE editor or the box's own libraries, and `uebox --version` succeeds. Do not use for reading .uproject or asset files off disk, or when no Unreal Box is running — read the files directly instead.
+description: Drives Unreal Box and a running Unreal Engine editor through the uebox CLI. Checks connections, previews and runs tool batches, reads selection and actors, edits scenes, searches and imports library assets, saves viewport screenshots and delegates tasks with uebox ask. Use when the task needs the live state of an open UE editor or the box's own libraries, and uebox --version succeeds. Do not use for reading .uproject or asset files off disk, or when no Unreal Box is running.
 ---
 
 # Driving Unreal Engine with `uebox`
@@ -74,10 +74,14 @@ connected the command fails with exit 5. That is deliberate: silently retargetin
 edit the wrong level. When `uebox projects list` shows more than one project, pass
 `--project` on every command.
 
-## Two ways in: one tool, or the whole agent
+After starting an editor, use `uebox projects wait --project "D:/Games/Demo" --timeout 180 --json`.
+It waits for that project's connection. It never starts the editor.
+
+## Choose how to run the task
 
 - **`uebox tools call <tool>`** — you decide which tool and what arguments. Use this when
   you know the step.
+- **`uebox tools batch`** runs a known sequence and can check each result before continuing.
 - **`uebox ask "<task>"`** — the box's own agent works out the steps and reports back.
   Use this for a multi-step job you would otherwise script tool by tool.
 
@@ -85,6 +89,7 @@ edit the wrong level. When `uebox projects list` shows more than one project, pa
 
 ```
 uebox tools list --search actor --json
+uebox tools list --all --namespace ue.actor --json
 uebox tools show ue_get_actor --json
 uebox tools call ue_get_selection --json
 uebox tools call ue_get_actor --args-file ./query.json --project "D:/Games/Demo" --json
@@ -107,8 +112,49 @@ Three tools answer most questions about the editor:
 
 For anything with nested structure, write a UTF-8 JSON file and pass `--args-file`; this
 sidesteps quoting differences between PowerShell, cmd and bash. `--args-file -` reads
-stdin. The CLI checks only that the JSON parses to an object; types and required fields
-are validated by the box.
+stdin. Input is limited to 1 MiB. Use `--all` to discover write tools and blocked tools
+without granting permission. Inspect `access`, `callable` and `reason`.
+
+### Check placed instances before and after editing defaults
+
+Run `uebox tools coverage --json` for live permissions and structured result counts by
+namespace. Listing a tool does not prove the editor plugin supports it.
+
+```bash
+uebox blueprint impact --limit 25 --json
+uebox blueprint impact /Game/Doors/BP_Door --properties OpenAngle,UseDistance --json
+```
+
+Use the first command to discover loaded editor instances, including editable scalar
+properties inherited from gameplay classes. A package filter matches direct instances
+only. Use `data.next_offset` as `--offset` until null. Keep the scene stable while paging.
+Check `unavailable` and `properties_truncated`. No matches give no evidence.
+Compare the same instance paths before and after compilation. UE exports `actual`
+and `default` as text and reports `different` separately. Protect intentional differences.
+Do not infer intent or propagate defaults to every actor. Recheck after saving and
+reopening. Use `ue_playtest` to check the map, completion and gameplay observations.
+Zero errors alone cannot verify behavior.
+
+### Preview and run a sequence
+
+Use `assets/inspect.json` relative to this skill for a read-only example. It checks
+the current selection and lists the five most recent undo records.
+
+```bash
+uebox tools batch --args-file assets/inspect.json --dry-run --json
+uebox tools batch --args-file assets/inspect.json --json
+```
+
+Use `--dry-run` with `tools call` or `tools batch` to check current tool schemas and the
+target without running the requested tools. Check `data.requiresAllowWrite`.
+A plan has 1–64 steps, e.g. `{"steps":[{"name":"ue_get_selection","expect":{"selectedActorCount":1}}]}`.
+Each step accepts `name`, optional `args` and optional `expect`. Every expected top-level
+structured field must be present and match exactly at runtime. Only require fields the
+tool actually returns. Inspect text for partial failures reported only in prose.
+
+The whole plan is checked before execution. Project-scoped steps share one target.
+Stop on any failure. Read `error.batch.stoppedAt` (1-based) and `error.batch.results`
+for actual receipts. There is no rollback. Never replay the whole batch after a failure.
 
 ### Finding an asset and importing it
 
@@ -133,11 +179,14 @@ Confirm with `ue_content_search` before telling the user it landed.
 ```
 uebox ask "list every point light in the level with its intensity" --json
 uebox ask "halve the intensity of every point light" --allow-write --json
+uebox ask --prompt-file review.txt --namespace ue.actor,ue.editor --dry-run --json
 ```
 
 - **Read-only by default.** Without `--allow-write` the agent's write tools are removed,
   not just discouraged — it can look but not change.
-- **Its reach is fixed:** engine, asset library, project library. It never gets the shell,
+- **Limit the task** with comma-separated namespaces. Preview with `--dry-run` before
+  delegation. Use `--prompt-file -` for multiline input on stdin.
+- **The outer limit** covers engine, asset library, project library. It never gets the shell,
   local files, the browser or third-party MCP servers, with or without the flag.
 - **It runs on the box's default model**, billed to it. `--model <id>` picks another of
   the box's models; only add it when the user names one. Do not use it for a single lookup

@@ -8,7 +8,7 @@
  * 别的程序读，控制码在那些地方是垃圾字符。
  */
 
-import type { Envelope } from './envelope.js'
+import type { Envelope, StepResult } from './envelope.js'
 
 export function render(envelope: Envelope): string {
   const lines: string[] = []
@@ -25,6 +25,7 @@ export function render(envelope: Envelope): string {
     if (envelope.error.execution === 'unknown') {
       lines.push('注意：请求可能已经发到引擎了，结果无法确认。先核实现场，不要直接重发。')
     }
+    if (envelope.error.batch) lines.push(...renderSteps(envelope.error.batch.results))
   }
 
   for (const artifact of envelope.artifacts) {
@@ -51,6 +52,35 @@ function renderData(data: unknown): string[] {
   if (Array.isArray(value.checks)) return renderChecks(value)
   if (Array.isArray(value.projects)) return renderProjects(value)
   if (Array.isArray(value.tools)) return renderTools(value)
+  if (value.source === 'host_catalog' && Array.isArray(value.namespaces)) {
+    return [
+      '范围  总数  只读  需写权限  禁用  结构化  回执未知',
+      ...[...value.namespaces, value.totals].map((r) =>
+        [
+          r.namespace ?? '合计',
+          r.total,
+          r.read,
+          r.write,
+          r.blocked,
+          r.structured,
+          r.unknownResult
+        ].join('  ')
+      )
+    ]
+  }
+  if (Array.isArray(value.results)) return renderSteps(value.results)
+  if (value.dryRun && Array.isArray(value.steps)) {
+    return value.steps.map(
+      (step, index) =>
+        `预检 ${index + 1}. ${step.name}  ${step.namespace}  ${step.requiresAllowWrite ? '需要 --allow-write' : '只读'}`
+    )
+  }
+  if (value.dryRun && Array.isArray(value.namespaces)) {
+    return [`ask 预检（${value.readOnly ? '只读' : '允许写入'}）  ${value.namespaces.join(', ')}`]
+  }
+  if (typeof value.waitedMs === 'number') {
+    return [`工程已连接（UE ${value.engineVersion ?? '未知版本'}，等待 ${value.waitedMs} ms）。`]
+  }
   if ('structured' in value && 'content' in value) return renderToolCall(value)
   if (typeof value.output === 'string') return renderScreenshot(value)
 
@@ -81,25 +111,32 @@ function renderProjects(value: Record<string, unknown>): string[] {
 
   return [
     `${projects.length} 个可操作的 UE 工程：`,
-    ...projects.map((project) => `  ${project.name}  ${project.path}`)
+    ...projects.map(
+      (project) =>
+        `  ${project.name}  ${project.path}${project.engineVersion ? `  UE ${project.engineVersion}` : ''}`
+    )
   ]
 }
 
 function renderTools(value: Record<string, unknown>): string[] {
   const tools = value.tools as Array<Record<string, unknown>>
-  if (tools.length === 0) return ['没有可调用的工具。']
+  if (tools.length === 0) return ['没有匹配的工具。']
 
   const width = Math.max(...tools.map((tool) => String(tool.name).length))
-  const lines = tools.map((tool) => `  ${String(tool.name).padEnd(width)}  ${tool.brief ?? ''}`)
-
-  // 「盒子开放了 53 个，本版能调 12 个」必须说出来，否则用户会以为盒子里
-  // 只有这十二个工具
-  const outOfScope = Number(value.outOfScope ?? 0)
-  const header = outOfScope
-    ? `${tools.length} 个可调用工具（盒子共开放 ${value.exposedByHost} 个，另外 ${outOfScope} 个超出本版范围）：`
-    : `${tools.length} 个可调用工具：`
+  const lines = tools.map((tool) => {
+    const access = tool.access === 'blocked' ? '受限' : tool.access === 'write' ? '写入' : '只读'
+    return `  [${access}] ${String(tool.name).padEnd(width)}  ${tool.namespace}  ${tool.reason ?? tool.brief ?? ''}`
+  })
+  const header = `列出 ${tools.length} 个工具（盒子共开放 ${value.exposedByHost} 个，${value.outOfScope} 个超出范围）。`
 
   return [header, ...lines]
+}
+
+function renderSteps(results: StepResult[]): string[] {
+  return results.flatMap((result, index) => [
+    `[${index + 1}] ${result.name}`,
+    ...renderToolCall(result)
+  ])
 }
 
 function renderScreenshot(value: Record<string, unknown>): string[] {
@@ -115,7 +152,7 @@ function renderScreenshot(value: Record<string, unknown>): string[] {
   return lines
 }
 
-function renderToolCall(value: Record<string, unknown>): string[] {
+function renderToolCall(value: Record<string, unknown> | StepResult): string[] {
   const content = (value.content as Array<Record<string, unknown>>) ?? []
   const text = content
     .filter((block) => block.type === 'text' && typeof block.text === 'string')

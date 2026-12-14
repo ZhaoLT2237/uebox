@@ -12,8 +12,18 @@
  *
  * 用法：node scripts/check-packaged-deps.mjs [--asar <path>]
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync
+} from 'node:fs'
 import { builtinModules } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listPackage } from '@electron/asar'
@@ -111,6 +121,37 @@ function readManifest(packageName) {
   }
 }
 
+// A CLI under dist/ can silently resolve imports from the checkout. Exercise
+// the packaged files outside the repo with the same Node runtime as uebox.cmd.
+function checkInstalledCli(exe, resources) {
+  const cli = join(resources, 'cli')
+  const manifest = JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8'))
+  for (const dep of Object.keys(manifest.dependencies ?? {})) {
+    if (!existsSync(join(cli, 'node_modules', dep, 'package.json'))) {
+      throw new Error(`resources/cli 缺少运行时依赖 ${dep}，请检查 extraResources。`)
+    }
+  }
+  const work = mkdtempSync(join(tmpdir(), 'uebox-packaged-cli-'))
+  try {
+    const copy = join(work, 'cli')
+    cpSync(cli, copy, { recursive: true })
+    const output = execFileSync(exe, [join(copy, 'index.js'), '--help', '--json'], {
+      cwd: work,
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 30000,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: '', NODE_OPTIONS: '' }
+    })
+    const response = JSON.parse(output)
+    if (!response.ok || !response.data?.help?.includes('blueprint impact')) {
+      throw new Error('打包后的 CLI 帮助缺失或版本不符。')
+    }
+    console.log('随包 CLI 已在独立目录使用自带运行时启动。')
+  } finally {
+    rmSync(work, { recursive: true, force: true, maxRetries: 3 })
+  }
+}
+
 function main() {
   const { asarPath } = parseArgs(process.argv.slice(2))
   if (!existsSync(asarPath)) {
@@ -120,6 +161,10 @@ function main() {
 
   try {
     checkPackagedContent(asarPath)
+    // --asar can point to a stand-alone archive without its application.
+    if (!process.argv.includes('--asar')) {
+      checkInstalledCli(packagedAppPaths(ROOT).exe, dirname(asarPath))
+    }
   } catch (error) {
     fail(error.message)
     return

@@ -1,5 +1,5 @@
 /**
- * `uebox tools list / show / call`。
+ * `uebox tools list / show`。单步和批量调用见 invoke.ts。
  *
  * ## list 只给名字和简述，show 才给完整 schema
  *
@@ -14,9 +14,7 @@
  */
 
 import { success, type Envelope } from '../envelope.js'
-import { UeboxError } from '../errors.js'
 import * as runtime from '../runtime.js'
-import { readToolArgs } from '../toolArgs.js'
 import { requireSupported, search, supportedTools, type CatalogTool } from '../tools.js'
 
 export interface ToolsOptions {
@@ -41,28 +39,73 @@ function brief(tool: CatalogTool): string {
   return firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine
 }
 
-export async function runToolsList(options: ToolsOptions & { search?: string }): Promise<Envelope> {
+// Count only what this live host advertised. No calls to UE or write probes.
+export async function runToolsCoverage(options: ToolsOptions): Promise<Envelope> {
+  const rt = await runtime.open(openOptions(options))
+  try {
+    const catalog = await runtime.catalog(rt)
+    const groups = new Map<string, CatalogTool[]>()
+    for (const tool of catalog) {
+      const group = groups.get(tool.meta.namespace) ?? []
+      group.push(tool)
+      groups.set(tool.meta.namespace, group)
+    }
+    const counts = (tools: CatalogTool[]): Record<string, number> => ({
+      total: tools.length,
+      read: tools.filter((t) => t.readOnly).length,
+      write: tools.filter((t) => t.write).length,
+      blocked: tools.filter((t) => !t.readOnly && !t.write).length,
+      structured: tools.filter((t) => t.meta.structuredResult === true).length,
+      unknownResult: tools.filter((t) => t.meta.structuredResult === undefined).length
+    })
+    return success({
+      data: {
+        source: 'host_catalog',
+        totals: counts(catalog),
+        namespaces: [...groups.keys()].sort().map((namespace) => ({
+          namespace,
+          ...counts(groups.get(namespace)!)
+        }))
+      },
+      warnings: ['仅统计当前盒子公开的工具和结构化回执声明，未执行引擎验证。']
+    })
+  } finally {
+    await rt.close()
+  }
+}
+
+export async function runToolsList(
+  options: ToolsOptions & { search?: string; all?: boolean; namespaces?: string[] }
+): Promise<Envelope> {
   const allowWrite = options.allowWrite === true
 
   const rt = await runtime.open(openOptions(options))
   try {
     const all = await runtime.catalog(rt)
-    const inScope = supportedTools(all, allowWrite)
-    const usable = search(inScope, options.search)
+    const matching = search(all, options.search).filter(
+      (tool) => !options.namespaces || options.namespaces.includes(tool.meta.namespace)
+    )
+    const visible = options.all ? matching : supportedTools(matching, allowWrite)
+    const hiddenWrites = matching.filter((tool) => tool.write && !allowWrite && !options.all)
     const writable = all.filter((tool) => tool.write)
 
     return success({
       data: {
-        tools: usable.map((tool) => ({
+        tools: visible.map((tool) => ({
           name: tool.name,
+          structuredResult: tool.meta.structuredResult ?? null,
           brief: brief(tool),
           namespace: tool.meta.namespace,
           risk: tool.meta.risk,
           projectScoped: tool.meta.projectScoped,
           // 调用方要能分辨哪些会改东西。写工具一律要 --allow-write
-          mutatesProject: tool.write
+          mutatesProject: tool.readOnly || tool.write ? tool.write : null,
+          access: tool.readOnly ? 'read' : tool.write ? 'write' : 'blocked',
+          requiresExplicitApproval: tool.meta.requiresExplicitApproval,
+          callable: tool.readOnly || (allowWrite && tool.write),
+          ...(tool.unsupportedReason ? { reason: tool.unsupportedReason } : {})
         })),
-        returnedCount: usable.length,
+        returnedCount: visible.length,
         // 服务端开放的总数，和 CLI 能调的那部分不是一回事 —— 说清楚，
         // 免得用户以为盒子里只有这几个工具
         exposedByHost: all.length,
@@ -72,8 +115,8 @@ export async function runToolsList(options: ToolsOptions & { search?: string }):
         writeToolCount: writable.length
       },
       warnings: [
-        ...(usable.length === 0 && options.search
-          ? [`没有匹配「${options.search}」的工具。去掉 --search 看完整清单。`]
+        ...(visible.length === 0 && (options.search || options.namespaces)
+          ? ['当前范围内没有匹配的工具。用 uebox tools list --all 查看完整清单。']
           : []),
         /*
          * 不说的话，用户会以为盒子只开了只读工具，而实际上是 CLI 这头没开。
@@ -82,10 +125,9 @@ export async function runToolsList(options: ToolsOptions & { search?: string }):
          * 这条提示变成一屏刷不完的噪音，而调用方真要看清单，加上开关重跑一次
          * 就有 —— 那才是它下一步该做的事。
          */
-        ...(!allowWrite && writable.length > 0
+        ...(hiddenWrites.length > 0
           ? [
-              `另有 ${writable.length} 个会改动东西的工具没有列出来。` +
-                '加 --allow-write 才会列出并允许调用。'
+              `另有 ${hiddenWrites.length} 个写工具没有列出来。用 --all 查看，调用需要 --allow-write。`
             ]
           : [])
       ]
@@ -114,6 +156,7 @@ export async function runToolsShow(options: ToolsOptions & { name: string }): Pr
         name: tool.name,
         // 原文照给，不做翻译 —— 这些描述是给模型看的，转述一手只会丢信息
         description: tool.description,
+        structuredResult: tool.meta.structuredResult ?? null,
         inputSchema: tool.inputSchema,
         namespace: tool.meta.namespace,
         risk: tool.meta.risk,
@@ -124,83 +167,6 @@ export async function runToolsShow(options: ToolsOptions & { name: string }): Pr
           : {})
       },
       warnings: tool.write ? ['这个工具会改动东西，调用时要加 --allow-write。'] : []
-    })
-  } finally {
-    await rt.close()
-  }
-}
-
-export async function runToolsCall(
-  options: ToolsOptions & {
-    name: string
-    args?: string
-    argsFile?: string
-    project?: string
-  }
-): Promise<Envelope> {
-  // 参数在连接之前就解析好：写错 JSON 不该先去打扰盒子
-  const args = await readToolArgs({
-    ...(options.args !== undefined ? { args: options.args } : {}),
-    ...(options.argsFile !== undefined ? { argsFile: options.argsFile } : {})
-  })
-
-  const rt = await runtime.open(openOptions(options))
-  try {
-    const all = await runtime.catalog(rt)
-    const tool = requireSupported(all, options.name, options.allowWrite === true)
-
-    // 与工程无关的工具不强绑目标（§5）—— 强绑会让它们在引擎没连上时也失败，
-    // 而那正是最需要它们的时候
-    const project = tool.meta.projectScoped
-      ? await runtime.targetProject(rt, options.project)
-      : null
-
-    /*
-     * `tools call` 一律原样转发，不再按工具名分流到 `runWrite`。
-     *
-     * ## 为什么把那条分流去掉了
-     *
-     * `runWrite` 那一层会**收窄参数**：`ue_set_transform` 只放行绝对 `set`，
-     * `ue_destroy_actor` 只放行单个具名目标。在准入表时代这是准入条件本身 ——
-     * 不收窄就没有确定的回读判据，那个工具根本进不了 CLI。
-     *
-     * 门拆了之后，同一段代码的效果就反过来了：它会让 `tools call` 比盒子自己的
-     * agent **更窄**，`--operation add` 这类完全正常的调用被 CLI 挡在半路，
-     * 而挡它的理由（CLI 写不出回读判据）是 CLI 的局限，不是用户的问题。
-     *
-     * 所以 `tools call` 是对等入口，转发什么就发什么，核实由工具自己的返回值
-     * 负责（这个仓库的硬规矩：工具不回读就不许报 success）。
-     *
-     * ## 超时
-     *
-     * CLI 给不出一条具体的回读命令 —— 它不知道「这次动的是哪个东西」，
-     * 那是工具自己的语义。所以只说清楚两件事：
-     * **别直接重发**，以及**该去问谁**。编一句「查到 = 已生效」比不给更坏。
-     */
-    let result: runtime.ToolCallResult
-    try {
-      result = await runtime.callTool(rt, tool.name, args, project?.path)
-    } catch (error) {
-      throw error instanceof UeboxError && error.code === 'TIMEOUT' && tool.write
-        ? new UeboxError(
-            'TIMEOUT',
-            `${tool.name} 的执行结局不明（请求已发出，未收到结果）。`,
-            '不要直接重发 —— 先用只读工具查一遍它到底做了没有' +
-              '（工程里的资产用 ue_content_search，工程库用 project_list，' +
-              '关卡里的对象用 ue_get_actor）。确认没做才重发。',
-            'unknown'
-          )
-        : error
-    }
-
-    return success({
-      ...(project ? { project: { name: project.name, path: project.path } } : {}),
-      data: {
-        // 有公共 serializer 就给结构化的，没有就是 null 并保留原文（§6.3）。
-        // 不把中文摘要硬拆成业务字段。
-        structured: result.structuredContent ?? null,
-        content: result.content ?? []
-      }
     })
   } finally {
     await rt.close()

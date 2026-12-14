@@ -17,7 +17,7 @@
  */
 
 import { failure, success, type Envelope } from '../envelope.js'
-import { UeboxError, type ErrorCode } from '../errors.js'
+import { toUeboxError, type ErrorCode } from '../errors.js'
 import { requireContract } from '../connection.js'
 import * as runtime from '../runtime.js'
 import { resolveProject } from '../project.js'
@@ -53,7 +53,7 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope> {
   } catch (error) {
     // 连不上就到此为止：后面几层全都依赖这一层，硬跑只会得到一串
     // 互相重复的失败，把真正的原因埋掉。
-    const failed = error as UeboxError
+    const failed = toUeboxError(error)
     checks.push({
       name: 'connection',
       status: 'failed',
@@ -73,13 +73,22 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope> {
     // ── 契约 ────────────────────────────────────────────────────────────
     try {
       const capability = requireContract(rt.session)
+      if (!capability.projectTargeting || !capability.publicResults) {
+        checks.push({
+          name: 'contract',
+          status: 'failed',
+          detail: '盒子缺少指定工程或返回结构化结果的能力。',
+          hint: '请升级虚幻盒子。'
+        })
+        return report(checks, 'INCOMPATIBLE_SERVER')
+      }
       checks.push({
         name: 'contract',
         status: 'ok',
         detail: `CLI 契约版本 ${capability.cliContractVersion}；支持指定工程：${capability.projectTargeting ? '是' : '否'}`
       })
     } catch (error) {
-      const failed = error as UeboxError
+      const failed = toUeboxError(error)
       checks.push({
         name: 'contract',
         status: 'failed',
@@ -123,7 +132,7 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope> {
     })
 
     // ── 工程注册 ────────────────────────────────────────────────────────
-    const projects = await runtime.registeredProjects(rt)
+    const projects = await runtime.registeredProjects(rt, all)
     if (projects.length === 0) {
       // 能打开端口不足以判定 UE 可操作（§4）
       //
@@ -158,7 +167,12 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope> {
     try {
       target = await resolveProject(options.project, projects)
     } catch (error) {
-      targetNote = (error as UeboxError).hint ?? (error as UeboxError).message
+      const failed = toUeboxError(error)
+      if (options.project) {
+        checks.push({ name: 'target', status: 'failed', detail: failed.message, hint: failed.hint })
+        return report(checks, failed.code)
+      }
+      targetNote = failed.hint ?? failed.message
     }
 
     return report(
@@ -171,9 +185,9 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope> {
       targetNote ? [targetNote] : []
     )
   } catch (error) {
-    const failed = error as UeboxError
+    const failed = toUeboxError(error)
     checks.push({
-      name: 'projects',
+      name: checks.some((check) => check.name === 'tools') ? 'projects' : 'tools',
       status: 'failed',
       detail: failed.message,
       ...(failed.hint ? { hint: failed.hint } : {})

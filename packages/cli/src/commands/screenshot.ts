@@ -36,6 +36,7 @@ import { success, type Artifact, type Envelope } from '../envelope.js'
 import { UeboxError } from '../errors.js'
 import { assertMatchesReported, PngError, readPngHeader } from '../png.js'
 import * as runtime from '../runtime.js'
+import { requireSupported } from '../tools.js'
 
 const TOOL = 'ue_screenshot'
 
@@ -67,15 +68,8 @@ export async function runViewportScreenshot(options: ScreenshotOptions): Promise
 
   try {
     const catalog = await runtime.catalog(rt)
-    if (!catalog.some((item) => item.name === TOOL)) {
-      throw new UeboxError(
-        'TOOL_UNAVAILABLE',
-        `虚幻盒子没有开放 ${TOOL}，无法截图。`,
-        '在盒子的 MCP 设置里确认暴露范围没有被命名空间白名单收得太窄。'
-      )
-    }
-
-    const project = await runtime.targetProject(rt, options.project)
+    requireSupported(catalog, TOOL)
+    const project = await runtime.targetProject(rt, options.project, catalog)
 
     const result = await runtime.callTool(
       rt,

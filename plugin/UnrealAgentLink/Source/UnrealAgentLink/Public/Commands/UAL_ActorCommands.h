@@ -30,6 +30,8 @@ public:
 	
 	// actor.get_info - 场景感知 v2.0
 	static void Handle_GetActorInfo(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);
+
+	static void Handle_BlueprintImpact(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);
 	
 	// actor.get - 旧版兼容
 	static void Handle_GetActor(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);

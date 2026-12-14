@@ -35,7 +35,7 @@ export interface Runtime {
   session: Session
   client: Client
   /** 剩余期限内跑一个 promise，超时抛 TIMEOUT */
-  deadline<T>(promise: Promise<T>, what: string): Promise<T>
+  deadline<T>(start: () => Promise<T>, what: string): Promise<T>
   /** 期限还剩多少毫秒 */
   remainingMs(): number
   /** 期限是多少秒（报超时用） */
@@ -57,23 +57,28 @@ export async function open(options: RuntimeOptions = {}): Promise<Runtime> {
     ...(options.configPath ? { configPath: options.configPath } : {}),
     ...(options.env ? { env: options.env } : {})
   })
-  const session = await connect(host)
+  const remainingMs = (): number => budgetMs - (Date.now() - startedAt)
+  if (remainingMs() <= 0) throw timeoutBeforeStart('连接虚幻盒子')
+  const session = await connect(host, remainingMs())
 
   return {
     host,
     session,
     client: session.client,
-    remainingMs: () => budgetMs - (Date.now() - startedAt),
+    remainingMs,
     timeoutSeconds: options.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
-    deadline: <T>(promise: Promise<T>, what: string): Promise<T> => {
-      const remaining = budgetMs - (Date.now() - startedAt)
-      if (remaining <= 0) {
-        return Promise.reject(timeoutError(what, options.timeoutSeconds))
-      }
-      return withDeadline(promise, remaining, () => timeoutError(what, options.timeoutSeconds))
+    deadline: <T>(start: () => Promise<T>, what: string): Promise<T> => {
+      const remaining = remainingMs()
+      // 先检查再创建请求。传入已启动的 Promise 会让过期的批次继续写下一步。
+      if (remaining <= 0) throw timeoutBeforeStart(what)
+      return withDeadline(start(), remaining, () => timeoutError(what, options.timeoutSeconds))
     },
     close: () => session.close()
   }
+}
+
+function timeoutBeforeStart(what: string): UeboxError {
+  return new UeboxError('TIMEOUT', `命令已超时，尚未开始「${what}」。`, '请检查 --timeout。')
 }
 
 /**
@@ -102,7 +107,7 @@ function isSdkTimeout(error: unknown): boolean {
 /** 取工具清单（先确认契约在） */
 export async function catalog(runtime: Runtime): Promise<CatalogTool[]> {
   requireContract(runtime.session)
-  return runtime.deadline(fetchCatalog(runtime.client), '读取工具清单')
+  return runtime.deadline(() => fetchCatalog(runtime.client), '读取工具清单')
 }
 
 /**
@@ -122,6 +127,13 @@ export async function callTool(
    */
   progress?: { onProgress: (message: string) => void }
 ): Promise<ToolCallResult> {
+  if (
+    projectPath !== undefined &&
+    (!projectPath.trim() || !requireContract(runtime.session).projectTargeting)
+  ) {
+    throw new UeboxError('INCOMPATIBLE_SERVER', '无法可靠指定目标工程，已停止调用。')
+  }
+  if (interruptSignal().aborted) throw new UeboxError('CANCELLED', '已中断，未发起下一次调用。')
   const request = {
     name,
     arguments: args,
@@ -160,10 +172,11 @@ export async function callTool(
     // 普通异常冒出来，被当成「工具失败」（退出码 8），调用方据此重发就可能做第二遍。
     // 把它放到期限之外，让期限说了算，超时一律按「结局不明」报
     raw = await runtime.deadline(
-      runtime.client.callTool(request, undefined, {
-        timeout: Math.max(runtime.remainingMs(), 0) + 5_000,
-        signal: interruptSignal()
-      }),
+      () =>
+        runtime.client.callTool(request, undefined, {
+          timeout: Math.max(runtime.remainingMs(), 0) + 5_000,
+          signal: interruptSignal()
+        }),
       `调用 ${name}`
     )
   }
@@ -242,11 +255,21 @@ export function textOf(result: ToolCallResult): string {
  * 复用 `ue_session_health` 而不是另开一个网络接口：那份连接数据已经有了，
  * 再做一个只会多一处会漂移的真相。
  */
-export async function registeredProjects(runtime: Runtime): Promise<RegisteredProject[]> {
-  const tools = await catalog(runtime)
-  requireSupported(tools, SESSION_HEALTH_TOOL)
+export async function registeredProjects(
+  runtime: Runtime,
+  tools?: CatalogTool[],
+  waitSeconds = 0
+): Promise<RegisteredProject[]> {
+  if (!requireContract(runtime.session).publicResults) {
+    throw new UeboxError('INCOMPATIBLE_SERVER', '虚幻盒子不支持结构化连接清单。')
+  }
+  requireSupported(tools ?? (await catalog(runtime)), SESSION_HEALTH_TOOL)
 
-  const result = await callTool(runtime, SESSION_HEALTH_TOOL, {})
+  const result = await callTool(
+    runtime,
+    SESSION_HEALTH_TOOL,
+    waitSeconds ? { wait_seconds: waitSeconds } : {}
+  )
   const connections = result.structuredContent?.connections
 
   if (!Array.isArray(connections)) {
@@ -257,22 +280,33 @@ export async function registeredProjects(runtime: Runtime): Promise<RegisteredPr
     )
   }
 
-  return connections
-    .map((entry) => entry as Record<string, unknown>)
-    .filter(
-      (entry) => typeof entry.connectionId === 'string' && typeof entry.projectPath === 'string'
-    )
-    .map((entry) => ({
-      connectionId: entry.connectionId as string,
+  // 丢弃坏记录可能让多个在线工程看起来只剩一个，触发错误的自动选择。
+  return connections.map((entry: Record<string, unknown> | null) => {
+    if (
+      typeof entry?.connectionId !== 'string' ||
+      !entry.connectionId.trim() ||
+      typeof entry.projectPath !== 'string' ||
+      !entry.projectPath.trim()
+    ) {
+      throw new UeboxError('INCOMPATIBLE_SERVER', '工程连接清单缺少有效路径或连接标识。')
+    }
+    return {
+      connectionId: entry.connectionId,
       name: typeof entry.projectName === 'string' ? entry.projectName : '(未知工程名)',
-      path: entry.projectPath as string
-    }))
+      path: entry.projectPath,
+      engineVersion: typeof entry.engineVersion === 'string' ? entry.engineVersion : null
+    }
+  })
 }
 
 /** 定下这一条命令的目标工程 */
 export async function targetProject(
   runtime: Runtime,
-  explicit: string | undefined
+  explicit: string | undefined,
+  tools?: CatalogTool[]
 ): Promise<ResolvedProject> {
-  return resolveProject(explicit, await registeredProjects(runtime))
+  if (!requireContract(runtime.session).projectTargeting) {
+    throw new UeboxError('INCOMPATIBLE_SERVER', '当前盒子不支持指定工程，请升级虚幻盒子。')
+  }
+  return resolveProject(explicit, await registeredProjects(runtime, tools))
 }

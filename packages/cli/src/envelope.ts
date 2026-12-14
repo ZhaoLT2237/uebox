@@ -40,9 +40,25 @@ export interface Envelope {
     message: string
     hint?: string
     execution: ExecutionState
+    /** 部分完成时，保留每一步的真实回执。失败信封仍然没有 data。 */
+    batch?: BatchReport
   }
   artifacts: Artifact[]
   warnings: string[]
+}
+
+export interface BatchReport {
+  phase: 'preflight' | 'call' | 'expect'
+  completed: number
+  stoppedAt: number
+  skipped: number
+  results: StepResult[]
+}
+
+export interface StepResult {
+  name: string
+  structured: Record<string, unknown> | null
+  content: Array<Record<string, unknown>>
 }
 
 export interface SuccessInput {
@@ -68,6 +84,7 @@ export interface FailureInput {
   message: string
   hint?: string
   execution: ExecutionState
+  batch?: BatchReport
   project?: EnvelopeProject | null
   artifacts?: Artifact[]
   warnings?: string[]
@@ -82,7 +99,8 @@ export function failure(input: FailureInput): Envelope {
       code: input.code,
       message: input.message,
       ...(input.hint ? { hint: input.hint } : {}),
-      execution: input.execution
+      execution: input.execution,
+      ...(input.batch ? { batch: input.batch } : {})
     },
     artifacts: input.artifacts ?? [],
     warnings: input.warnings ?? []

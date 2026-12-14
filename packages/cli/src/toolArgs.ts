@@ -1,5 +1,5 @@
 /**
- * `tools call` 的参数输入。
+ * `tools call`、`tools batch` 的 JSON 和 `ask` 的任务文件。
  *
  * ## 为什么力推参数文件
  *
@@ -8,12 +8,10 @@
  *
  * ## 这一层只校验语法，不校验业务
  *
- * 「是不是合法 JSON」「是不是对象」在这里判；「这个字段该是什么类型」「有没有
- * 必填项」交给服务端已有的 Zod 校验。在 CLI 里再实现一套 schema 解释器，
- * 结果一定是两套规则各说各话，而漂移出来的表现是「CLI 说参数对，引擎说不对」。
+ * 这里只校验语法。预检按盒子给的 schema 验证，业务判定仍在服务端。
  */
 
-import { promises as fs } from 'node:fs'
+import { createReadStream } from 'node:fs'
 
 import { stripBom } from './config.js'
 import { UeboxError } from './errors.js'
@@ -24,6 +22,7 @@ export const MAX_ARGS_BYTES = 1024 * 1024
 export interface ArgsInput {
   args?: string
   argsFile?: string
+  readStdin?: () => Promise<string>
 }
 
 /**
@@ -32,46 +31,54 @@ export interface ArgsInput {
  * 两种输入都不给时返回 `{}` —— 不少工具本来就不需要参数。
  */
 export async function readToolArgs(input: ArgsInput): Promise<Record<string, unknown>> {
-  if (input.args !== undefined) return parseObject(input.args, '--args')
+  if (input.args !== undefined) return parseObject(checkSize(input.args, '--args'), '--args')
 
   if (input.argsFile !== undefined) {
-    const text = input.argsFile === '-' ? await readStdin() : await readFileCapped(input.argsFile)
+    const text = await readInputFile(input.argsFile, input.readStdin)
     return parseObject(text, input.argsFile === '-' ? '标准输入' : input.argsFile)
   }
 
   return {}
 }
 
-async function readFileCapped(path: string): Promise<string> {
-  let raw: Buffer
-  try {
-    raw = await fs.readFile(path)
-  } catch {
-    throw new UeboxError('INVALID_ARGUMENT', `读不到参数文件：${path}`)
+function checkSize(text: string, where: string): string {
+  if (Buffer.byteLength(text) > MAX_ARGS_BYTES) {
+    throw new UeboxError('INVALID_ARGUMENT', `${where} 超过 ${MAX_ARGS_BYTES} 字节。`)
   }
-  if (raw.byteLength > MAX_ARGS_BYTES) {
-    throw new UeboxError(
-      'INVALID_ARGUMENT',
-      `参数文件超过 ${MAX_ARGS_BYTES} 字节：${path}（${raw.byteLength} 字节）`
-    )
-  }
-  return stripBom(raw.toString('utf8'))
+  return stripBom(text)
 }
 
-async function readStdin(): Promise<string> {
+export async function readInputFile(
+  path: string,
+  readStdin?: () => Promise<string>
+): Promise<string> {
+  const where = path === '-' ? '标准输入' : path
+  try {
+    if (path === '-' && readStdin) return checkSize(await readStdin(), where)
+    if (path === '-' && process.stdin.isTTY) {
+      throw new UeboxError('INVALID_ARGUMENT', '请用管道传入标准输入，或指定文件路径。')
+    }
+    return await readCapped(path === '-' ? process.stdin : createReadStream(path), where)
+  } catch (error) {
+    if (error instanceof UeboxError) throw error
+    throw new UeboxError('INVALID_ARGUMENT', `无法读取 ${where}。`)
+  }
+}
+
+async function readCapped(stream: NodeJS.ReadableStream, where: string): Promise<string> {
   const chunks: Buffer[] = []
   let size = 0
 
-  for await (const chunk of process.stdin) {
-    const buffer = chunk as Buffer
+  for await (const chunk of stream) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     size += buffer.byteLength
     if (size > MAX_ARGS_BYTES) {
-      throw new UeboxError('INVALID_ARGUMENT', `标准输入超过 ${MAX_ARGS_BYTES} 字节。`)
+      throw new UeboxError('INVALID_ARGUMENT', `${where} 超过 ${MAX_ARGS_BYTES} 字节。`)
     }
     chunks.push(buffer)
   }
 
-  return stripBom(Buffer.concat(chunks).toString('utf8'))
+  return stripBom(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))
 }
 
 function parseObject(text: string, where: string): Record<string, unknown> {
@@ -83,8 +90,9 @@ function parseObject(text: string, where: string): Record<string, unknown> {
   let parsed: unknown
   try {
     parsed = JSON.parse(trimmed)
-  } catch (error) {
-    throw new UeboxError('INVALID_ARGUMENT', `${where} 不是合法 JSON：${(error as Error).message}`)
+  } catch {
+    // JSON.parse 的异常可能含原始输入（令牌等），不写进日志。
+    throw new UeboxError('INVALID_ARGUMENT', `${where} 不是合法 JSON。请检查引号和逗号。`)
   }
 
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {

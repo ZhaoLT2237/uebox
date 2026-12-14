@@ -53,6 +53,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { UeboxError } from './errors.js'
 
 export interface ToolMeta {
+  structuredResult?: boolean
   namespace: string
   risk: string
   projectScoped: boolean
@@ -80,14 +81,24 @@ export interface CatalogTool {
  */
 export async function fetchCatalog(client: Client): Promise<CatalogTool[]> {
   const tools: CatalogTool[] = []
+  const names = new Set<string>()
+  const cursors = new Set<string>()
   let cursor: string | undefined
 
   do {
     const page = await client.listTools(cursor ? { cursor } : {})
     for (const tool of page.tools) {
+      if (names.has(tool.name)) {
+        throw new UeboxError('INCOMPATIBLE_SERVER', `工具清单中 ${tool.name} 重名，无法判定权限。`)
+      }
+      names.add(tool.name)
       tools.push(describe(tool))
     }
     cursor = page.nextCursor
+    if (cursor && cursors.has(cursor)) {
+      throw new UeboxError('INCOMPATIBLE_SERVER', '工具清单的分页游标重复。')
+    }
+    if (cursor) cursors.add(cursor)
   } while (cursor)
 
   return tools
@@ -107,7 +118,15 @@ function describe(tool: {
     inputSchema: tool.inputSchema
   }
 
-  if (!raw || typeof raw.namespace !== 'string' || typeof raw.risk !== 'string') {
+  if (
+    !raw ||
+    typeof raw.namespace !== 'string' ||
+    !raw.namespace.trim() ||
+    typeof raw.risk !== 'string' ||
+    !raw.risk.trim() ||
+    typeof raw.projectScoped !== 'boolean' ||
+    typeof raw.requiresExplicitApproval !== 'boolean'
+  ) {
     // 没有元数据就说不清楚这个工具会干什么。说不清楚就不给调。
     return {
       ...base,
@@ -119,11 +138,14 @@ function describe(tool: {
       },
       readOnly: false,
       write: false,
-      unsupportedReason: '这个盒子没有为该工具声明命名空间和风险等级，无法确认它是只读的。'
+      unsupportedReason: '这个工具的风险、审批或工程信息不完整，无法确认它是只读的。'
     }
   }
 
   const meta: ToolMeta = {
+    ...(typeof raw.structuredResult === 'boolean'
+      ? { structuredResult: raw.structuredResult }
+      : {}),
     namespace: raw.namespace,
     risk: raw.risk,
     projectScoped: raw.projectScoped === true,
@@ -219,12 +241,14 @@ export function requireSupported(
   return tool
 }
 
-/** `tools list --search` 的匹配：名字和描述都算，大小写不敏感 */
+/** `tools list --search` 的匹配：名字、命名空间和描述都算，大小写不敏感 */
 export function search(tools: CatalogTool[], text: string | undefined): CatalogTool[] {
   if (!text) return tools
   const needle = text.toLowerCase()
   return tools.filter(
     (tool) =>
-      tool.name.toLowerCase().includes(needle) || tool.description.toLowerCase().includes(needle)
+      tool.name.toLowerCase().includes(needle) ||
+      tool.meta.namespace.toLowerCase().includes(needle) ||
+      tool.description.toLowerCase().includes(needle)
   )
 }

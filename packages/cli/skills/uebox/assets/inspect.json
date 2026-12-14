@@ -1,0 +1,6 @@
+{
+  "steps": [
+    { "name": "ue_get_selection" },
+    { "name": "ue_undo_history", "args": { "limit": 5 } }
+  ]
+}

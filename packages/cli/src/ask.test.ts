@@ -52,6 +52,10 @@ function taskTool(
 ): FakeTool {
   return {
     name: 'task',
+    inputSchema: {
+      type: 'object',
+      properties: { namespaces: { type: 'array' }, read_only: { type: 'boolean' } }
+    },
     // 真盒子对外把 task 按最坏情况报成破坏性
     meta: { namespace: 'core', risk: 'destructive' },
     handle: async (args, project, progress) => {
@@ -124,6 +128,50 @@ describe('uebox ask', () => {
     expect(JSON.parse(result.stdout).data.answer).toBe('调好了')
   })
 
+  it('通过标准输入读取多行任务，只派发指定的命名空间', async () => {
+    const calls: Parameters<typeof taskTool>[0] = []
+    const env = await startBox([...CATALOG, taskTool(calls)])
+    const result = await run(
+      ['ask', '--prompt-file', '-', '--namespace', 'asset,ue.actor', '--json'],
+      env,
+      {
+        readStdin: async () => '\uFEFF找椅子\n列出关卡里的同名对象'
+      }
+    )
+    expect(result.exitCode).toBe(0)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].args).toMatchObject({
+      prompt: '找椅子\n列出关卡里的同名对象',
+      namespaces: ['asset', 'ue.actor'],
+      read_only: true
+    })
+  })
+
+  it('预检不派任务，不回显正文，指定范围无法放宽写入限制', async () => {
+    const calls: Parameters<typeof taskTool>[0] = []
+    const env = await startBox([...CATALOG, taskTool(calls)])
+    const result = await run(['ask', 'hidden prompt', '--dry-run', '--allow-write', '--json'], env)
+    expect(result.stdout).not.toContain('hidden prompt')
+    const preview = JSON.parse(result.stdout).data
+    expect(preview).toMatchObject({ dryRun: true, readOnly: false })
+    expect(preview.namespaces).not.toContain('ue.system')
+    for (const ns of ['ue.system', 'asset,local.shell', 'browser', 'nonexistent']) {
+      expect((await run(['ask', 'run', '--namespace', ns, '--allow-write'], env)).exitCode).toBe(6)
+    }
+    expect(calls).toEqual([])
+  })
+
+  it('不把只读或范围限制交给会丢掉对应字段的旧版 task', async () => {
+    const calls: Parameters<typeof taskTool>[0] = []
+    for (const properties of [{ namespaces: {} }, { read_only: {} }]) {
+      const env = await startBox([
+        { ...taskTool(calls), inputSchema: { type: 'object', properties } }
+      ])
+      expect((await run(['ask', 'review'], env)).exitCode).toBe(4)
+    }
+    expect(calls).toEqual([])
+  })
+
   /** 在素材库里找东西不需要引擎，没工程连着时不该报错 */
   it('一个工程都没连着时照跑，并说明碰不到引擎', async () => {
     const calls: Parameters<typeof taskTool>[0] = []
@@ -133,13 +181,22 @@ describe('uebox ask', () => {
 
     expect(result.exitCode).toBe(0)
     expect(calls[0]!.project).toBeUndefined()
+    expect(calls[0]!.args.namespaces).toEqual(['asset', 'core', 'library', 'project'])
+    expect((await run(['ask', 'read', '--namespace', 'ue.actor'], env)).exitCode).toBe(6)
+    expect(calls).toHaveLength(1)
     expect(JSON.parse(result.stdout).warnings.join('')).toContain('碰不到引擎')
   })
 
   describe('--model', () => {
     /** 盒子配了多个模型时 task 的参数表里才有 model */
     function withModelParam(tool: FakeTool): FakeTool {
-      return { ...tool, inputSchema: { type: 'object', properties: { model: { type: 'string' } } } }
+      return {
+        ...tool,
+        inputSchema: {
+          type: 'object',
+          properties: { ...tool.inputSchema?.properties, model: { type: 'string' } }
+        }
+      }
     }
 
     it('原样交给 task 的 model 参数', async () => {

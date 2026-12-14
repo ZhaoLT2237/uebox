@@ -62,7 +62,7 @@ import {
   ENGINE_TIMEOUT_CODE
 } from '../../tools/engineErrors'
 import { ExternalTargetError, resolveExternalTarget, UNREAL_BOX_CAPABILITY } from './externalTarget'
-import { toStructuredContent } from './publicResult'
+import { PUBLIC_RESULT_TOOLS, toStructuredContent } from './publicResult'
 
 /** 关闭时最多等多久。踢掉连接之后正常是毫秒级，这只是兜底 */
 const CLOSE_TIMEOUT_MS = 3000
@@ -874,6 +874,7 @@ function describeToolMeta(tool: UnrealAgentTool<never>): Record<string, unknown>
     // 要不要带工程路径。ue.* 里有两个例外，它们不依赖引擎连接
     // （见 tools/toolNames.ts 的 OFFLINE_UE_TOOLS）
     projectScoped: namespace.startsWith('ue.') && !OFFLINE_UE_TOOLS.has(tool.name),
+    structuredResult: PUBLIC_RESULT_TOOLS.includes(tool.name),
     requiresExplicitApproval: tool.unrealBox.requiresExplicitApproval === true
   }
 }

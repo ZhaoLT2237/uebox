@@ -9,6 +9,7 @@
  * 之前只能现写 Python 去数每盏灯半径里的东西。
  */
 
+import { createBlueprintImpactTool } from './blueprintImpact'
 import { createInspectComponentsTool } from './inspectComponents'
 import { createLightCensusTool } from './lightCensus'
 import { createMaterialGraphSliceTool } from './materialGraphSlice'
@@ -18,6 +19,7 @@ export function inspectTools(): UnrealAgentTool<never>[] {
   return [
     createInspectComponentsTool(),
     createMaterialGraphSliceTool(),
-    createLightCensusTool()
+    createLightCensusTool(),
+    createBlueprintImpactTool()
   ] as unknown as UnrealAgentTool<never>[]
 }

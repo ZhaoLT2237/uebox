@@ -49,16 +49,19 @@ export interface Session {
  * 失败一律翻成带码的 `UeboxError`：调用方要靠退出码区分「服务没开」和
  * 「令牌不对」，这两件事的下一步完全不同。
  */
-export async function connect(host: HostConnection): Promise<Session> {
+export async function connect(
+  host: HostConnection,
+  budgetMs = CONNECT_TIMEOUT_MS
+): Promise<Session> {
   const client = new Client({ name: 'uebox-cli', version: '0.1.0' }, { capabilities: {} })
   const transport = new StreamableHTTPClientTransport(new URL(host.url), {
-    requestInit: { headers: { Authorization: `Bearer ${host.token}` } }
+    requestInit: { headers: { Authorization: `Bearer ${host.token}` }, redirect: 'error' }
   })
 
   try {
     await withDeadline(
       client.connect(transport),
-      CONNECT_TIMEOUT_MS,
+      Math.min(CONNECT_TIMEOUT_MS, budgetMs),
       () =>
         new UeboxError(
           'SERVICE_UNAVAILABLE',
@@ -80,7 +83,11 @@ export async function connect(host: HostConnection): Promise<Session> {
     ...(capability ? { capability } : {}),
     close: async () => {
       // 先主动结束服务端那条会话，再关传输。反过来的话 DELETE 发不出去。
-      await transport.terminateSession().catch(() => undefined)
+      await withDeadline(
+        transport.terminateSession(),
+        1_000,
+        () => new UeboxError('TIMEOUT', '关闭连接超时。')
+      ).catch(() => undefined)
       await client.close().catch(() => undefined)
     }
   }

@@ -143,9 +143,12 @@ describe('selectExposedTools', () => {
  * 这类偶发红灯不修的话，最后是整条门禁没人信。
  *
  * 完整清单见 https://fetch.spec.whatwg.org/#port-blocking，
- * 这里只列可能落在动态端口区间里的那几个。
+ * 覆盖 Node 24 中的非特权禁用端口。Windows 实测会分到 5061。
  */
-const FETCH_BLOCKED_PORTS = new Set([6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080])
+const FETCH_BLOCKED_PORTS = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
+  6679, 6697, 10080
+])
 
 /** 起服务；系统随机分到 fetch 禁用端口就停了重开，端口是调用方指定的就照办 */
 async function startFetchable(
@@ -372,6 +375,22 @@ describe('McpServerHost 端到端', () => {
 })
 
 describe('McpServerHost 默认关闭', () => {
+  it('仅重试系统分配的 fetch 禁用端口，保留显式指定的端口', async () => {
+    const host = new McpServerHost()
+    const blocked = { ...host.status(), running: true, url: 'http://127.0.0.1:5061/' }
+    const usable = { ...blocked, url: 'http://127.0.0.1:10101/' }
+    const start = vi
+      .spyOn(host, 'start')
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValueOnce(usable)
+      .mockResolvedValueOnce(blocked)
+    const stop = vi.spyOn(host, 'stop')
+    expect(await startFetchable(host, TOOLS, {})).toEqual(usable)
+    expect(await startFetchable(host, TOOLS, { port: 5061 })).toEqual(blocked)
+    expect(start).toHaveBeenCalledTimes(3)
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
   it('没调 start 时不监听任何端口', () => {
     const host = new McpServerHost()
     expect(host.status()).toMatchObject({ running: false, exposedTools: 0 })
@@ -595,6 +614,7 @@ describe('McpServerHost 契约声明', () => {
     expect(actor._meta?.unrealBox).toMatchObject({
       namespace: 'ue.actor',
       risk: 'safe',
+      structuredResult: true,
       projectScoped: true
     })
   }, 30_000)

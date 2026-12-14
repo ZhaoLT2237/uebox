@@ -7,7 +7,7 @@
 - 虚幻盒子正在运行，并且 设置 → MCP 里的「开放给外部客户端」开着（默认开）。
 - 引擎类命令还要求目标 UE 编辑器已打开并完成插件握手。`tools list` 和 `--help` 不要求。
 
-命令只有七条：`ask`、`doctor`、`projects list`、`tools list`、`tools show`、`tools call`、`viewport screenshot`。早期版本的 `setup`、`actors`、`selection` 命令已删除，改用 `tools call`。
+运行 `uebox --help` 查看全部命令。早期版本的 `setup`、`actors`、`selection` 命令已删除，改用 `tools call`。
 
 ## 安装
 
@@ -29,12 +29,13 @@ uebox doctor
 
 `doctor` 是一次体检，不用在每条命令前运行。
 
-## 两种用法
+## 选择执行方式
 
 | 用法                      | 适合                                 |
 | ------------------------- | ------------------------------------ |
 | `uebox ask "<要做的事>"`  | 一句话交给盒子的 Agent，由它决定步骤 |
 | `uebox tools call <工具>` | 你知道要调哪个工具，自己控制每一步   |
+| `uebox tools batch`       | 步骤已确定，按顺序调用并检查结果     |
 
 ## ask：交给盒子的 Agent
 
@@ -52,7 +53,10 @@ uebox ask "把所有点光源的强度调低一半" --allow-write
 | `--timeout` | 按**多久没有任何进度**计算，不是总时长。持续汇报进度的长任务不会超时                                |
 | 无历史对话  | 每次 `ask` 从零开始，不记得上一次的内容                                                             |
 
-`tools call task` 会被拒绝，派子任务请用 `ask`。
+长任务可以用 `uebox ask --prompt-file review.txt --namespace ue.actor,ue.editor --dry-run --json`
+查看目标、只读状态和命名空间。去掉 `--dry-run` 才会派发给模型。`--prompt-file -` 从标准输入读任务。
+`--namespace` 只能缩小工具范围。盒子的内置技能和结果查询仍可能可用。
+`tools call` 和 `tools batch` 都不能直接派发 `task`。
 
 ## tools：调用单个工具
 
@@ -61,12 +65,14 @@ uebox projects list                   # 已注册且在线的项目
 uebox tools list                      # 可调用的工具
 uebox tools list --search material    # 按名字或描述筛
 uebox tools list --allow-write        # 连写工具一起列
+uebox tools list --all --namespace ue.actor  # 包括受限工具，显示限制原因
 uebox tools show <name>               # 某个工具的完整描述和参数定义
 uebox tools call ue_get_selection     # 编辑器当前选中/打开的内容
 uebox tools call search_assets --args-file args.json
 ```
 
-判定规则：**应用内 AI 助手可用的工具，在 CLI 中加 `--allow-write` 均可调用。** 素材库搜索、项目库管理、将素材库资产导入项目都在内。两类除外：要求逐次人工审批的工具（目前是 `browser_interact`、`connect_mcp_server`），以及派子任务的 `task`（请用 `ask`）。
+`--all` 只影响显示，不授权写入。JSON 中的 `access` 区分 `read`、`write` 和 `blocked`，受限原因见 `reason`。
+要求逐次人工审批的工具、元数据不完整的工具和 `task` 不能直接调用。
 
 工具名也可以用 `--name <tool>` 传入，位置参数不方便传时使用。
 
@@ -83,6 +89,54 @@ uebox tools call ue_get_actor --args "{""name"":""Floor""}"
 ```
 
 也可以使用 `--args-file <文件>`，或 `--args-file -` 从标准输入读取。
+
+## 核实蓝图默认值和关卡实例
+
+```powershell
+uebox tools coverage --json
+uebox blueprint impact --json
+uebox blueprint impact /Game/Doors/BP_Door --properties OpenAngle,UseDistance --json
+```
+
+第一条按领域列出当前盒子公开的只读、写入和禁用工具，以及支持结构化结果的数量。
+用 `tools show <name>` 看单项的 `structuredResult`。旧版本未声明时返回 `null`。
+
+更新盒子和工程插件后，可用后两条查看当前编辑器已加载的蓝图实例。指定包路径时只查该类的直接实例。
+改前和编译后各查一次，按实例路径对照 `default` 和 `actual`。两者都是 UE 文本，`different` 是引擎比较结果。
+差异可能是设计师有意设置的，请保留与当前需求无关的值。
+
+默认返回 25 个实例，可指定 `--limit 100`。按 `data.next_offset` 继续传 `--offset`，直到为 `null`。
+属性最多 24 项。零匹配、分页、属性不可读或截断时，`complete` 为假。
+查询范围不含未加载的关卡分区或试玩世界。要验证实际行为，请保存后重开并试玩。
+
+## 等待项目和批量执行
+
+打开编辑器后，用 `projects wait` 等目标项目完成握手。它不会启动编辑器。脚本应在上一步成功后再继续。
+
+```bash
+uebox projects wait --project "D:/Games/Demo" --timeout 180 --json
+uebox tools batch --project "D:/Games/Demo" --args-file plan.json --dry-run --json
+uebox tools batch --project "D:/Games/Demo" --args-file plan.json --json
+```
+
+把下面的内容保存为 `plan.json`。只有选中一个 Actor 时，才继续读取最近五条撤销记录。
+
+```json
+{
+  "steps": [
+    { "name": "ue_get_selection", "expect": { "selectedActorCount": 1 } },
+    { "name": "ue_undo_history", "args": { "limit": 5 } }
+  ]
+}
+```
+
+- `tools call` 和 `tools batch` 加 `--dry-run` 会检查当前清单、参数定义和目标，不执行计划中的工具。
+  写工具也可预检，正式执行需要 `--allow-write`。
+- 一批 1–64 步，输入最多 1 MiB。执行前会重新预检整批。依赖编辑器的步骤共用同一个项目和整批期限。
+- 可选 `expect` 逐项精确比对结构化结果的顶层字段。缺字段、只有文本或值不一致均停止。
+  工具只在文本中报告的部分失败需查看 `content`。
+- 成功看 `data.results`。遇错即停，已完成的操作不会回滚。先看 `error.batch.stoppedAt`（从 1 起）和
+  `error.batch.results` 核实已执行的步骤，不要整批重发。
 
 ## 截图
 

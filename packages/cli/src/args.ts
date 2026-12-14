@@ -1,8 +1,7 @@
 /**
  * 命令行解析。
  *
- * 用 Node 自带的 `util.parseArgs`，不引第三方框架：这套命令只有七条、
- * 选项也就十来个，为它背一个依赖不划算，而 `parseArgs` 恰好支持
+ * 用 Node 自带的 `util.parseArgs`，不引第三方框架。它支持
  * `allowPositionals` + 选项出现在位置参数前后都行 —— 那正是 §4 要的
  * 「公共选项允许出现在子命令前后」。
  *
@@ -26,8 +25,15 @@ export interface ParsedArgs {
   project?: string
   timeoutSeconds?: number
   search?: string
+  namespaces?: string[]
+  all: boolean
+  dryRun: boolean
+  promptFile?: string
   args?: string
   argsFile?: string
+  properties?: string
+  limit?: string
+  offset?: string
   name?: string
   output?: string
   world?: 'auto' | 'editor'
@@ -49,8 +55,15 @@ const OPTIONS = {
   project: { type: 'string' },
   timeout: { type: 'string' },
   search: { type: 'string' },
+  namespace: { type: 'string' },
+  all: { type: 'boolean' },
+  'dry-run': { type: 'boolean' },
+  'prompt-file': { type: 'string' },
   args: { type: 'string' },
   'args-file': { type: 'string' },
+  properties: { type: 'string' },
+  limit: { type: 'string' },
+  offset: { type: 'string' },
   name: { type: 'string' },
   output: { type: 'string' },
   world: { type: 'string' },
@@ -61,9 +74,16 @@ const OPTIONS = {
 } as const
 
 export function parse(argv: string[]): ParsedArgs {
-  let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>
+  const config = {
+    args: argv,
+    options: OPTIONS,
+    allowPositionals: true,
+    strict: true,
+    tokens: true
+  } as const
+  let parsed: ReturnType<typeof parseArgs<typeof config>>
   try {
-    parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true })
+    parsed = parseArgs(config)
   } catch (error) {
     throw new UeboxError(
       'INVALID_ARGUMENT',
@@ -73,6 +93,18 @@ export function parse(argv: string[]): ParsedArgs {
   }
 
   const values = parsed.values
+  const seen = new Set<string>()
+  for (const token of parsed.tokens) {
+    if (token.kind !== 'option' || token.value === undefined) continue
+    if (seen.has(token.name) || !token.value.trim()) {
+      throw new UeboxError('INVALID_ARGUMENT', `--${token.name} 只能指定一次且不能为空。`)
+    }
+    seen.add(token.name)
+  }
+  const namespaces = values.namespace?.split(',').map((ns) => ns.trim())
+  if (namespaces?.includes('')) {
+    throw new UeboxError('INVALID_ARGUMENT', '--namespace 需要用逗号分隔的非空名称。')
+  }
 
   return {
     command: parsed.positionals,
@@ -84,8 +116,15 @@ export function parse(argv: string[]): ParsedArgs {
     ...(values.project ? { project: values.project } : {}),
     ...(values.timeout ? { timeoutSeconds: parseTimeout(values.timeout) } : {}),
     ...(values.search ? { search: values.search } : {}),
+    ...(namespaces ? { namespaces: [...new Set(namespaces)] } : {}),
+    all: values.all === true,
+    dryRun: values['dry-run'] === true,
+    ...(values['prompt-file'] ? { promptFile: values['prompt-file'] } : {}),
     ...(values.args !== undefined ? { args: values.args } : {}),
     ...(values['args-file'] !== undefined ? { argsFile: values['args-file'] } : {}),
+    properties: values.properties,
+    limit: values.limit,
+    offset: values.offset,
     ...(values.name !== undefined ? { name: values.name } : {}),
     ...(values.output ? { output: values.output } : {}),
     ...(values.world ? { world: parseWorld(values.world) } : {}),
@@ -108,10 +147,51 @@ function parseWorld(value: string): 'auto' | 'editor' {
 
 function parseTimeout(value: string): number {
   const seconds = Number(value)
-  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 3600) {
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 3600) {
     throw new UeboxError('INVALID_ARGUMENT', `--timeout 要是 1–3600 之间的秒数，收到 ${value}。`)
   }
-  return Math.floor(seconds)
+  return seconds
+}
+
+/** 不允许把仅用于预检、限制范围或提供输入的选项静默丢掉后继续执行。 */
+export function assertCommandOptions(parsed: ParsedArgs): void {
+  const [group, sub] = parsed.command
+  const command = ['tools', 'projects', 'blueprint'].includes(group) ? `${group} ${sub}` : group
+  const only = (flag: string, given: boolean, ...allowed: string[]): void => {
+    if (given && !allowed.includes(command)) {
+      throw new UeboxError('INVALID_ARGUMENT', `--${flag} 只用于 ${allowed.join('、')}。`)
+    }
+  }
+  only('dry-run', parsed.dryRun, 'tools call', 'tools batch', 'ask')
+  only('namespace', !!parsed.namespaces, 'tools list', 'ask')
+  only('all', parsed.all, 'tools list')
+  only('properties', !!parsed.properties, 'blueprint impact')
+  only('limit', !!parsed.limit, 'blueprint impact')
+  only('offset', !!parsed.offset, 'blueprint impact')
+  if (group === 'blueprint')
+    only('allow-write', parsed.allowWrite, 'tools call', 'tools batch', 'ask')
+  only('search', !!parsed.search, 'tools list')
+  only('name', !!parsed.name, 'tools show', 'tools call')
+  only('args', parsed.args !== undefined, 'tools call', 'tools batch')
+  only('args-file', parsed.argsFile !== undefined, 'tools call', 'tools batch')
+  only('prompt-file', !!parsed.promptFile, 'ask')
+  only('model', !!parsed.model, 'ask')
+  only('world', !!parsed.world, 'viewport')
+  only('output', !!parsed.output, 'viewport')
+  only('overwrite', parsed.overwrite, 'viewport')
+  if (parsed.promptFile && parsed.command.length > 1) {
+    throw new UeboxError('INVALID_ARGUMENT', 'ask 的任务正文和 --prompt-file 只能给一个。')
+  }
+  if (parsed.name && parsed.command[2] !== undefined) {
+    throw new UeboxError('INVALID_ARGUMENT', '工具名和 --name 只能给一个。')
+  }
+  const max = ['tools call', 'tools show', 'blueprint impact'].includes(command) ? 3 : 2
+  if (
+    ['tools', 'projects', 'viewport', 'blueprint'].includes(group) &&
+    parsed.command.length > max
+  ) {
+    throw new UeboxError('INVALID_ARGUMENT', `${group} ${sub} 收到了多余的位置参数。`)
+  }
 }
 
 /** 两种参数输入互斥，都不给等同于 `{}`（§4） */

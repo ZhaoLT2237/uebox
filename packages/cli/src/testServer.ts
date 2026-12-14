@@ -33,12 +33,13 @@ export interface FakeTool {
   name: string
   description?: string
   /** 不给就是没有参数的空对象 */
-  inputSchema?: { type: 'object'; properties: Record<string, unknown> }
+  inputSchema?: { type: 'object'; properties: Record<string, unknown>; required?: string[] }
   meta?: {
     namespace: string
     risk: string
     projectScoped?: boolean
     requiresExplicitApproval?: boolean
+    structuredResult?: boolean
   }
   /**
    * 收到调用时回什么。拿得到这次的目标工程路径。
@@ -67,6 +68,9 @@ export interface FakeBoxOptions {
   /** false 表示扮演旧盒子：不声明 unrealBox 能力 */
   declareContract?: boolean
   contractVersion?: number
+  projectTargeting?: boolean
+  publicResults?: boolean
+  onList?: () => void
 }
 
 export interface FakeBox {
@@ -86,8 +90,8 @@ export async function startFakeBox(options: FakeBoxOptions): Promise<FakeBox> {
             experimental: {
               unrealBox: {
                 cliContractVersion: options.contractVersion ?? 1,
-                projectTargeting: true,
-                publicResults: true
+                projectTargeting: options.projectTargeting ?? true,
+                publicResults: options.publicResults ?? true
               }
             }
           }
@@ -97,8 +101,9 @@ export async function startFakeBox(options: FakeBoxOptions): Promise<FakeBox> {
       { capabilities: { tools: {}, ...experimental } }
     )
 
-    mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: options.tools.map((tool) => ({
+    mcp.setRequestHandler(ListToolsRequestSchema, async () => {
+      options.onList?.()
+      const tools = options.tools.map((tool) => ({
         name: tool.name,
         description: tool.description ?? `假工具 ${tool.name}`,
         inputSchema: tool.inputSchema ?? { type: 'object' as const, properties: {} },
@@ -109,13 +114,15 @@ export async function startFakeBox(options: FakeBoxOptions): Promise<FakeBox> {
                   namespace: tool.meta.namespace,
                   risk: tool.meta.risk,
                   projectScoped: tool.meta.projectScoped === true,
+                  structuredResult: tool.meta.structuredResult,
                   requiresExplicitApproval: tool.meta.requiresExplicitApproval === true
                 }
               }
             }
           : {})
       }))
-    }))
+      return { tools }
+    })
 
     mcp.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const tool = options.tools.find((t) => t.name === request.params.name)
@@ -240,7 +247,12 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
  * undici 对那几个端口直接抛 `bad port`，和被测代码毫无关系 ——
  * 这类偶发红灯不处理的话，最后是整条门禁没人信。
  */
-const FETCH_BLOCKED_PORTS = new Set([6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080])
+// Windows can allocate ports below 6000. Include every non-privileged
+// port on the pinned Node runtime's fetch denylist.
+const FETCH_BLOCKED_PORTS = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
+  6679, 6697, 10080
+])
 
 async function listen(http: HttpServer): Promise<number> {
   for (let attempt = 0; attempt < 10; attempt++) {

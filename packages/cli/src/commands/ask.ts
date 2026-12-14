@@ -28,6 +28,7 @@
  */
 
 import { success, type Envelope } from '../envelope.js'
+import { requireContract } from '../connection.js'
 import { UeboxError } from '../errors.js'
 import { resolveProject, type ResolvedProject } from '../project.js'
 import * as runtime from '../runtime.js'
@@ -39,6 +40,8 @@ export interface AskOptions {
   project?: string
   /** 子任务用哪个模型，填盒子里候选名单的 id。不给就用盒子的默认模型 */
   model?: string
+  namespaces?: string[]
+  dryRun?: boolean
   configPath?: string
   timeoutSeconds?: number
   env?: NodeJS.ProcessEnv
@@ -93,8 +96,22 @@ export async function runAsk(options: AskOptions): Promise<Envelope> {
       )
     }
 
+    if (delegate.meta.namespace !== 'core' || delegate.meta.requiresExplicitApproval) {
+      throw new UeboxError('RISK_NOT_SUPPORTED', '无法确认 task 的审批和工具范围，未派发任务。')
+    }
+    const properties = (delegate.inputSchema as { properties?: Record<string, unknown> }).properties
+    if (
+      !properties ||
+      !Object.hasOwn(properties, 'namespaces') ||
+      (!options.allowWrite && !Object.hasOwn(properties, 'read_only'))
+    ) {
+      throw new UeboxError(
+        'INCOMPATIBLE_SERVER',
+        'task 不支持本次要求的工具范围或只读限制，请升级虚幻盒子。'
+      )
+    }
     const model = options.model?.trim()
-    if (model && !acceptsModel(delegate)) {
+    if (model && !Object.hasOwn(properties, 'model')) {
       throw new UeboxError(
         'INVALID_ARGUMENT',
         '虚幻盒子里只配了一个模型，--model 没有可选的。',
@@ -102,8 +119,29 @@ export async function runAsk(options: AskOptions): Promise<Envelope> {
       )
     }
 
-    const project = await pickProject(rt, options.project)
-    const namespaces = delegateNamespaces(catalog, options.allowWrite)
+    const project = await pickProject(rt, options.project, catalog)
+    const available = delegateNamespaces(catalog, options.allowWrite).filter(
+      (ns) => project || !ns.startsWith('ue.')
+    )
+    const namespaces = options.namespaces ?? available
+    // 服务端把空数组当作不限制，绝不能把空交集直接发过去。
+    if (!namespaces.length || namespaces.some((ns) => !available.includes(ns))) {
+      throw new UeboxError(
+        'RISK_NOT_SUPPORTED',
+        '请求的命名空间超出了当前 ask 范围。',
+        `当前可选范围为 ${available.join(', ') || '空'}。`
+      )
+    }
+    const warnings = project
+      ? []
+      : ['当前没有 UE 工程连着，子任务只能用素材库和工程库，碰不到引擎。']
+    if (options.dryRun) {
+      return success({
+        project,
+        data: { dryRun: true, readOnly: !options.allowWrite, namespaces, model: model ?? null },
+        warnings: [...warnings, '未派发任务，未调用模型。模型 ID 在正式派发时由盒子验证。']
+      })
+    }
 
     const result = await runtime.callTool(
       rt,
@@ -123,22 +161,14 @@ export async function runAsk(options: AskOptions): Promise<Envelope> {
       ...(project ? { project: { name: project.name, path: project.path } } : {}),
       data: {
         answer: runtime.textOf(result),
-        readOnly: !options.allowWrite
+        readOnly: !options.allowWrite,
+        namespaces
       },
-      warnings: project
-        ? []
-        : ['当前没有 UE 工程连着，子任务只能用素材库和工程库，碰不到引擎。']
+      warnings
     })
   } finally {
     await rt.close()
   }
-}
-
-/** 盒子配了不止一个模型时，`task` 的参数表里才有 `model` */
-function acceptsModel(tool: CatalogTool): boolean {
-  const properties = (tool.inputSchema as { properties?: Record<string, unknown> } | undefined)
-    ?.properties
-  return properties !== undefined && 'model' in properties
 }
 
 /**
@@ -149,9 +179,13 @@ function acceptsModel(tool: CatalogTool): boolean {
  */
 async function pickProject(
   rt: runtime.Runtime,
-  explicit: string | undefined
+  explicit: string | undefined,
+  catalog: CatalogTool[]
 ): Promise<ResolvedProject | undefined> {
-  const registered = await runtime.registeredProjects(rt)
+  const registered = await runtime.registeredProjects(rt, catalog)
   if (registered.length === 0 && !explicit) return undefined
+  if (!requireContract(rt.session).projectTargeting) {
+    throw new UeboxError('INCOMPATIBLE_SERVER', '当前盒子不支持指定工程，请升级虚幻盒子。')
+  }
   return resolveProject(explicit, registered)
 }

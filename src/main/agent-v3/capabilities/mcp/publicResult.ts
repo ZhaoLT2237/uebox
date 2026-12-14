@@ -36,8 +36,70 @@
  * （原委见 `tools/ueUnits.ts` 文件头）。
  */
 
+import { impactResult } from '../../tools/ue-inspect/impactResult'
+
 /** 有 serializer 的工具。其余工具不返回 structuredContent */
 const SERIALIZERS: Record<string, (details: Record<string, unknown>) => Record<string, unknown>> = {
+  blueprint_impact: impactResult,
+  blueprint_compile: (d) => ({
+    success: bool(d.success),
+    status: str(d.status),
+    saved: bool(d.saved),
+    path: str(d.path),
+    diagnostics_count: num(d.diagnostics_count),
+    diagnostics: rows(d.diagnostics, (item) => ({
+      type: str(item.type),
+      message: str(item.message),
+      node_id: str(item.node_id),
+      pin: str(item.pin)
+    }))
+  }),
+  blueprint_set_property: (d) => ({
+    success: bool(d.success),
+    blueprint_path: str(d.blueprint_path),
+    target_type: str(d.target_type),
+    component_name: str(d.component_name),
+    compiled: bool(d.compiled),
+    compile_status: str(d.compile_status),
+    saved: bool(d.saved),
+    modified_count: num(d.modified_count),
+    modified_properties: rows(d.modified_properties, (item) => ({
+      name: str(item.name),
+      type: str(item.type),
+      value: str(item.value)
+    })),
+    failed_count: num(d.failed_count),
+    failed_properties: rows(d.failed_properties, (item) => ({
+      name: str(item.name),
+      error: str(item.error)
+    }))
+  }),
+  ue_set_property: (d) => ({
+    success: bool(d.success),
+    count: num(d.count),
+    failed_count: num(d.failed_count),
+    actors: rows(d.actors, (item) => ({
+      name: str(item.name),
+      path: str(item.path),
+      blueprint_path: str(item.blueprint_path),
+      updated: obj(item.updated),
+      readback_unavailable: strings(item.readback_unavailable),
+      errors: rows(item.errors, (e) => ({
+        property: str(e.property),
+        error: str(e.error),
+        warning: str(e.warning)
+      }))
+    }))
+  }),
+  ue_save: (d) => ({
+    success: bool(d.success),
+    scope: str(d.scope),
+    saved_count: num(d.saved_count),
+    saved: strings(d.saved),
+    failed_count: num(d.failed_count),
+    still_dirty_count: num(d.still_dirty_count)
+  }),
+  ue_playtest: serializePlaytest,
   ue_get_selection: serializeSelection,
   ue_get_actor: serializeActors,
   ue_screenshot: serializeScreenshot,
@@ -98,6 +160,53 @@ function obj(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null
+}
+
+function strings(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every((v) => typeof v === 'string') ? value : null
+}
+
+function rows(
+  value: unknown,
+  pick: (item: Record<string, unknown>) => Record<string, unknown>
+): Record<string, unknown>[] | null {
+  return arr(value)?.map((item) => pick(obj(item) ?? {})) ?? null
+}
+
+function serializePlaytest(d: Record<string, unknown>): Record<string, unknown> {
+  const levels = obj(d.levels)
+  const persistent = obj(levels?.persistent)
+  return {
+    success: bool(d.success),
+    ran: bool(d.ran),
+    ended_by: str(d.ended_by),
+    elapsed_seconds: num(d.elapsed_seconds),
+    error_count: num(d.error_count),
+    warning_count: num(d.warning_count),
+    errors: strings(d.errors),
+    warnings: strings(d.warnings),
+    print_strings: strings(d.print_strings),
+    blueprint_errors: strings(d.blueprint_errors),
+    events: rows(d.events, (event) => ({
+      at: num(event.at),
+      command: str(event.command),
+      fired: bool(event.fired),
+      accepted: bool(event.accepted)
+    })),
+    levels: levels
+      ? {
+          persistent: persistent
+            ? {
+                package: str(persistent.package),
+                name: str(persistent.name),
+                actor_count: num(persistent.actor_count)
+              }
+            : null,
+          editor_only_levels: strings(levels.editor_only_levels),
+          game_only_levels: strings(levels.game_only_levels)
+        }
+      : null
+  }
 }
 
 /** `{x, y, z}` 这类向量：三个分量都在才算数，缺一个就整体作废 */
@@ -204,6 +313,7 @@ function serializeActors(details: Record<string, unknown>): Record<string, unkno
           path: str(actor.path),
           class: str(actor.class),
           blueprintPath: str(actor.blueprint_path),
+          properties: obj(actor.props),
           folderPath: str(actor.folder_path),
           transform: transform
             ? {

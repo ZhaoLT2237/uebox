@@ -27,6 +27,7 @@ export interface RegisteredProject {
   connectionId: string
   name: string
   path: string
+  engineVersion?: string | null
 }
 
 export interface ResolvedProject {
@@ -137,14 +138,30 @@ export async function resolveProject(
   registered: RegisteredProject[],
   cwd: string = process.cwd()
 ): Promise<ResolvedProject> {
+  return selectProject(await projectHint(explicit, cwd), registered)
+}
+
+type ProjectHint = Pick<ResolvedProject, 'path'> & { source: 'explicit' | 'cwd' }
+
+/** 等待前就确定本地线索。等待中工程文件被挪走也不能改用别的在线工程。 */
+export async function projectHint(
+  explicit: string | undefined,
+  cwd = process.cwd()
+): Promise<ProjectHint | undefined> {
   if (explicit) {
-    const path = await canonicalizeProjectPath(explicit)
-    return { ...matchRegistered(path, registered, 'explicit'), source: 'explicit' }
+    return { path: await canonicalizeProjectPath(explicit), source: 'explicit' }
   }
 
   const nearby = await findProjectUpwards(cwd)
-  if (nearby) {
-    return { ...matchRegistered(nearby, registered, 'cwd'), source: 'cwd' }
+  return nearby ? { path: nearby, source: 'cwd' } : undefined
+}
+
+export function selectProject(
+  hint: ProjectHint | undefined,
+  registered: RegisteredProject[]
+): ResolvedProject {
+  if (hint) {
+    return { ...matchRegistered(hint.path, registered, hint.source), source: hint.source }
   }
 
   if (registered.length === 1) {

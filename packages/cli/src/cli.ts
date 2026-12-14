@@ -6,10 +6,12 @@
  * 这两条约定不可能被某条命令漏掉。
  */
 
-import { assertArgsInputExclusive, parse, type ParsedArgs } from './args.js'
+import { assertArgsInputExclusive, assertCommandOptions, parse, type ParsedArgs } from './args.js'
 import { runAsk } from './commands/ask.js'
+import { runBlueprintImpact } from './commands/blueprint.js'
 import { runDoctor } from './commands/doctor.js'
-import { runProjectsList } from './commands/projects.js'
+import { runToolsInvoke } from './commands/invoke.js'
+import { runProjectsList, runProjectsWait } from './commands/projects.js'
 import { runSkillsAdd } from './commands/skills.js'
 import { runViewportScreenshot } from './commands/screenshot.js'
 import {
@@ -21,12 +23,13 @@ import {
   runTeamUse
 } from './commands/team.js'
 import { runGuardHook } from './commands/teamGuard.js'
-import { runToolsCall, runToolsList, runToolsShow } from './commands/tools.js'
-import { failure, writeJson, type Envelope } from './envelope.js'
+import { runToolsCoverage, runToolsList, runToolsShow } from './commands/tools.js'
+import { failure, success, writeJson, type Envelope } from './envelope.js'
 import { exitCodeFor, toUeboxError, UeboxError } from './errors.js'
 import { helpText, type Lang } from './help.js'
 import { markSettled } from './interrupt.js'
 import { render } from './render.js'
+import { readInputFile } from './toolArgs.js'
 
 export const VERSION = '0.1.0'
 
@@ -61,8 +64,12 @@ export async function run(
   try {
     parsed = parse(argv)
   } catch (error) {
-    // 连参数都没解析出来时还不知道用户要哪种语言/格式，按默认来
-    return output(toEnvelope(error), false)
+    // 解析失败时也要守住脚本的 JSON 契约。`--` 后面是正文。
+    const end = argv.indexOf('--')
+    return output(
+      toEnvelope(error),
+      argv.slice(0, end === -1 ? argv.length : end).includes('--json')
+    )
   }
 
   const lang: Lang = parsed.lang ?? 'zh-CN'
@@ -72,19 +79,21 @@ export async function run(
   // 版本要判在最前面：`uebox --version` 没有位置参数，先判「有没有给命令」
   // 的话它会掉进用法错误那条路 —— 一条最常用的命令报退出码 2。
   if (parsed.version) {
+    if (parsed.json) return output(success({ data: { version: VERSION } }), true)
     return { exitCode: 0, stdout: `${VERSION}\n`, stderr: '' }
   }
 
   // 光敲 `uebox` 等同于 `uebox --help`。这不是用法错误 —— 用户什么都没说错，
   // 他只是还没说要干什么，这时候该给他看清单，不是给他一个非零退出码。
   if (parsed.help || parsed.command.length === 0) {
+    if (parsed.json) return output(success({ data: { help: helpText(lang) } }), true)
     return { exitCode: 0, stdout: `${helpText(lang)}\n`, stderr: '' }
   }
 
-  // hook 模式不出信封：Claude Code 只认它自己的约定（见 commands/team.ts）
-  if (parsed.hook) return runHook(parsed, env, io)
-
   try {
+    assertCommandOptions(parsed)
+    // hook 模式不出信封：Claude Code 只认它自己的约定（见 commands/team.ts）
+    if (parsed.hook) return await runHook(parsed, env, io)
     return output(await dispatch(parsed, env, io), parsed.json)
   } catch (error) {
     return output(toEnvelope(error), parsed.json)
@@ -104,7 +113,11 @@ async function dispatch(parsed: ParsedArgs, env: NodeJS.ProcessEnv, io: RunIO): 
       // 位置参数全拼起来：`uebox ask 把灯调暗` 不加引号也能用
       return runAsk({
         ...shared,
-        prompt: parsed.command.slice(1).join(' '),
+        prompt: parsed.promptFile
+          ? await readInputFile(parsed.promptFile, io.readStdin)
+          : parsed.command.slice(1).join(' '),
+        namespaces: parsed.namespaces,
+        dryRun: parsed.dryRun,
         allowWrite: parsed.allowWrite,
         ...(parsed.project ? { project: parsed.project } : {}),
         ...(parsed.model ? { model: parsed.model } : {}),
@@ -116,11 +129,16 @@ async function dispatch(parsed: ParsedArgs, env: NodeJS.ProcessEnv, io: RunIO): 
       return runDoctor({ ...shared, ...(parsed.project ? { project: parsed.project } : {}) })
 
     case 'projects':
-      if (sub !== 'list') throw unknownCommand(['projects list'])
-      return runProjectsList(shared)
+      if (sub === 'list') return runProjectsList(shared)
+      if (sub === 'wait') return runProjectsWait({ ...shared, project: parsed.project })
+      throw unknownCommand(['projects list', 'projects wait'])
 
     case 'tools':
-      return dispatchTools(parsed, sub, shared, parsed.allowWrite)
+      return dispatchTools(parsed, sub, shared, io)
+
+    case 'blueprint':
+      if (sub !== 'impact') throw unknownCommand(['blueprint impact [path]'])
+      return runBlueprintImpact(parsed, shared)
 
     case 'viewport':
       if (sub !== 'screenshot') throw unknownCommand(['viewport screenshot'])
@@ -153,9 +171,13 @@ async function dispatch(parsed: ParsedArgs, env: NodeJS.ProcessEnv, io: RunIO): 
         'ask "<要做的事>"',
         'doctor',
         'projects list',
+        'projects wait',
         'tools list',
+        'tools coverage',
+        'blueprint impact [path]',
         'tools show <name>',
         'tools call <name>',
+        'tools batch',
         'viewport screenshot',
         'skills add <技能名或技能页地址>',
         'team list|status|use|gate|round'
@@ -233,36 +255,50 @@ async function dispatchTools(
   parsed: ParsedArgs,
   sub: string | undefined,
   shared: { configPath?: string; timeoutSeconds?: number; env: NodeJS.ProcessEnv },
-  allowWrite: boolean
+  io: RunIO
 ): Promise<Envelope> {
   switch (sub) {
     case 'list':
       return runToolsList({
         ...shared,
-        allowWrite,
+        allowWrite: parsed.allowWrite,
+        namespaces: parsed.namespaces,
+        all: parsed.all,
         ...(parsed.search ? { search: parsed.search } : {})
       })
 
+    case 'coverage':
+      return runToolsCoverage(shared)
     case 'show': {
       const name = requireToolName(parsed, 'tools show')
       return runToolsShow({ ...shared, name })
     }
 
-    case 'call': {
-      const name = requireToolName(parsed, 'tools call')
+    case 'call':
+    case 'batch': {
       assertArgsInputExclusive(parsed)
-      return runToolsCall({
+      return runToolsInvoke({
         ...shared,
-        name,
-        allowWrite,
-        ...(parsed.args !== undefined ? { args: parsed.args } : {}),
-        ...(parsed.argsFile !== undefined ? { argsFile: parsed.argsFile } : {}),
-        ...(parsed.project ? { project: parsed.project } : {})
+        ...(sub === 'batch'
+          ? ({ batch: true } as const)
+          : ({ batch: false, name: requireToolName(parsed, 'tools call') } as const)),
+        allowWrite: parsed.allowWrite,
+        dryRun: parsed.dryRun,
+        args: parsed.args,
+        argsFile: parsed.argsFile,
+        readStdin: io.readStdin,
+        project: parsed.project
       })
     }
 
     default:
-      throw unknownCommand(['tools list', 'tools show <name>', 'tools call <name>'])
+      throw unknownCommand([
+        'tools list',
+        'tools coverage',
+        'tools show <name>',
+        'tools call <name>',
+        'tools batch'
+      ])
   }
 }
 

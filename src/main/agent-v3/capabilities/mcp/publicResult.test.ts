@@ -31,15 +31,81 @@ describe('toStructuredContent', () => {
    */
   it('对外有结构化结果的就这几个', () => {
     expect(PUBLIC_RESULT_TOOLS.sort()).toEqual([
+      'blueprint_compile',
+      'blueprint_impact',
+      'blueprint_set_property',
       'team_gate',
       'team_list',
       'ue_get_actor',
       'ue_get_selection',
+      'ue_playtest',
+      'ue_save',
       'ue_screenshot',
       'ue_session_health',
+      'ue_set_property',
       'ue_undo',
       'ue_undo_history'
     ])
+  })
+})
+
+describe('引擎回执', () => {
+  it('用实际读回值，保留未读出和部分失败，不泄漏内部字段', () => {
+    expect(
+      toStructuredContent('blueprint_set_property', {
+        success: false,
+        compiled: false,
+        modified_properties: [{ name: 'Mass', value: '50', internal: 'hidden' }],
+        failed_count: 1,
+        failed_properties: [{ name: 'Size', error: 'missing' }]
+      })
+    ).toMatchObject({
+      success: false,
+      compiled: false,
+      saved: null,
+      failed_count: 1,
+      modified_properties: [{ name: 'Mass', value: '50', type: null }],
+      failed_properties: [{ name: 'Size', error: 'missing' }]
+    })
+    const receipt = toStructuredContent('ue_set_property', {
+      count: 1,
+      actors: [{ updated: { Mass: 50 }, readback_unavailable: ['Color'], internal: true }],
+      internal: true
+    })
+    expect(receipt).toMatchObject({
+      count: 1,
+      actors: [{ updated: { Mass: 50 }, readback_unavailable: ['Color'] }]
+    })
+    expect(JSON.stringify(receipt)).not.toContain('internal')
+    expect(
+      toStructuredContent('ue_get_actor', { actors: [{ props: { Mass: 50 } }] })
+    ).toMatchObject({ actors: [{ properties: { Mass: 50 } }] })
+  })
+
+  it('区分调用成功、编译保存、试玩成功和未知状态', () => {
+    expect(
+      toStructuredContent('blueprint_compile', { success: true, status: 'UpToDate' })
+    ).toMatchObject({ saved: null, status: 'UpToDate', diagnostics_count: null })
+    expect(toStructuredContent('ue_save', { success: true, saved: [] })).toMatchObject({
+      saved: [],
+      still_dirty_count: null
+    })
+    expect(
+      toStructuredContent('ue_playtest', {
+        success: true,
+        ran: true,
+        error_count: 1,
+        levels: { persistent: { package: '/Game/L' } },
+        events: [{ fired: true, accepted: false }]
+      })
+    ).toMatchObject({
+      success: true,
+      ran: true,
+      error_count: 1,
+      ended_by: null,
+      levels: { persistent: { package: '/Game/L' } },
+      events: [{ fired: true, accepted: false }]
+    })
   })
 })
 

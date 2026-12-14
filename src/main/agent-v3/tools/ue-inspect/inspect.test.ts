@@ -25,8 +25,76 @@ describe('细粒度只读工具', () => {
     expect(inspectTools().map((t) => [t.name, t.unrealBox.risk])).toEqual([
       ['ue_inspect_components', 'safe'],
       ['material_graph_slice', 'safe'],
-      ['ue_light_census', 'safe']
+      ['ue_light_census', 'safe'],
+      ['blueprint_impact', 'safe']
     ])
+  })
+})
+
+describe('blueprint_impact', () => {
+  const path = '/Game/Doors/BP_Door'
+  const actor = {
+    path: '/Game/L.L:PersistentLevel.Door',
+    name: 'Door',
+    blueprint_path: path,
+    properties_truncated: false,
+    unavailable: [],
+    values: [{ name: 'Angle', type: 'float', default: '90', actual: '15', different: true }]
+  }
+  const page = { map: '/Game/L', total: 1, offset: 0, instances: [actor] }
+  const inspect = (args: Record<string, unknown>): ReturnType<ReturnType<typeof tool>['execute']> =>
+    tool('blueprint_impact').execute('t', args)
+
+  it('只读引擎中当前的两份值，保留刻意覆盖的可能性', async () => {
+    mockUe.mockResolvedValue({ ...page, internal: 'secret' })
+    const input = { blueprint_path: path, properties: ['Angle'] }
+    const result = await inspect(input)
+    expect(mockUe).toHaveBeenCalledExactlyOnceWith('actor.blueprint_impact', input)
+    expect(result.details).toMatchObject({
+      ...page,
+      different_instances: 1,
+      complete: true,
+      next_offset: null
+    })
+    expect(result.details).not.toHaveProperty('internal')
+    expect(text(result)).toContain('请勿自动覆盖')
+    expect(text(result)).toContain('15')
+  })
+
+  it('不把无匹配、缺属性和分页当成完整证据', async () => {
+    mockUe.mockResolvedValueOnce({ ...page, total: 0, instances: [] })
+    expect((await inspect({})).details).toMatchObject({ total: 0, complete: false })
+    mockUe.mockResolvedValueOnce({
+      ...page,
+      total: 3,
+      instances: [{ ...actor, unavailable: ['Missing'] }]
+    })
+    expect((await inspect({ limit: 1, properties: ['Missing', 'Angle'] })).details).toMatchObject({
+      incomplete_instances: 1,
+      next_offset: 1,
+      complete: false
+    })
+    mockUe.mockResolvedValueOnce({ ...page, instances: [{ ...actor, properties_truncated: true }] })
+    expect((await inspect({})).details).toMatchObject({ incomplete_instances: 1, complete: false })
+  })
+
+  it('不接受越界、丢失属性、目标不符、重复实例和旧插件', async () => {
+    for (const invalid of [
+      { limit: 0 },
+      { limit: 101 },
+      { offset: -1 },
+      { properties: [] },
+      { blueprint_path: 'BP_Door' }
+    ])
+      await expect(inspect(invalid)).rejects.toThrow()
+    expect(mockUe).not.toHaveBeenCalled()
+    mockUe.mockResolvedValue(page)
+    await expect(inspect({ properties: ['Missing'] })).rejects.toThrow()
+    await expect(inspect({ blueprint_path: '/Game/Other' })).rejects.toThrow()
+    mockUe.mockResolvedValueOnce({ ...page, total: 2, instances: [actor, actor] })
+    await expect(inspect({})).rejects.toThrow()
+    mockUe.mockRejectedValueOnce(new Error('Unknown method'))
+    await expect(inspect({})).rejects.toThrow('project_update_plugin')
   })
 })
 
