@@ -4,14 +4,15 @@
  *
  * 坐标和 drawV2 里的人一致：朝右，x 0..12；头 y -1..9，身子 y 10..14，
  * 站着脚底 y 25，坐下 y 21。身后的东西（尾巴、翅膀、后头发）在小 x 那边。
- * 手臂还是 drawV2 的 arms() 画，袖子颜色取 `sleeve`，戴手套的手取 `glove`。
+ * 手臂还是 handsV2 的 arms() 画，袖子颜色取 `sleeve`，戴手套的手取 `glove`。
  *
- * 会动的部分都只看 `Pose.t`（秒）：同一个 t 画出来是同一帧。
+ * 头发、耳朵和尾巴采用与手脚相同的动作帧，走路时跟随步子。
  */
 
 import type { ModelLook } from '../modelLook'
 import { C } from './artV2'
 import type { Body } from './drawV2'
+import { foot, type SpritePose as Pose } from './motionV2'
 
 type Paint = Body['P']
 type Tone = [string, string, string]
@@ -51,6 +52,8 @@ interface Girl {
   /** 脚踝那几行另一种颜色（短袜、袜套） */
   socks?: string
   farSocks?: string
+  cuff?: [number, string]
+  farCuff?: boolean
   shoe: string
   /** 厚底：鞋面往上挪一行，最下面一行是鞋底 */
   sole?: string
@@ -64,42 +67,32 @@ interface Girl {
   head?: (H: Paint, g: Pose) => void
 }
 
-export interface Pose {
-  seated: boolean
-  /** 走路相位 0..3，不在走为 -1 */
-  walk: number
-  closed: boolean
-  talking: boolean
-  /** 头的偏移（探身、打瞌睡） */
-  dx: number
-  dy: number
-  /** 秒。头发、尾巴、耳朵、翅膀跟着它动 */
-  t: number
-  /** 每个人错开一点，别一屋子人同一拍 */
-  seed: number
-}
-
 const INK = '#2b1d1a'
-const LASH = '#3a2630'
+const LASH = '#372039'
 const WHITE = '#ffffff'
 const GOLD = '#f2d06a'
-const BLUSH = '#f29a9a'
-const MOUTH = '#c47866'
+const MOUTH = '#b65059'
 
 /** 头发、裙摆跟着步子甩：-1 往后、1 往前。站着时隔几秒被风带一下 */
 function swayOf(g: Pose): number {
-  if (g.walk >= 0) return [-1, 0, 1, 0][g.walk]!
-  return Math.sin(g.t * 1.3 + g.seed) > 0.86 ? -1 : 0
+  if (g.walk >= 0) return [-1, -1, 0, 0, 1, 1, 0, 0][g.walk]!
+  if (g.action === 'sleep') return 0
+  if (g.action === 'cheer') return g.key >= 2 ? -1 : 0
+  return g.dx > -2 && Math.sin(g.t * 1.3 + g.seed) > 0.86 ? -1 : 0
 }
 
 /** 尾巴摇：-1 / 0 / 1。睡着（闭眼低头）时不摇 */
 function wagOf(g: Pose, speed: number): number {
-  if (g.dy > 0) return 0
+  if (g.action === 'sleep') return 0
+  if (g.walk >= 0) return [0, -1, -1, 0, 0, 1, 1, 0][g.walk]!
   return Math.round(Math.sin(g.t * speed + g.seed * 2))
 }
 
 /** 耳朵抖一下：隔几秒抖 0.2 秒 */
 function twitching(g: Pose): boolean {
+  if (g.action === 'sleep') return true
+  if (g.walk >= 0) return g.walk % 4 === 0
+  if (g.action === 'cheer') return g.key < 2
   return (g.t + g.seed * 1.7) % 4.3 < 0.2
 }
 
@@ -116,6 +109,7 @@ function parts(P: Paint, g: Pose, list: [number, number, number, number, string]
 function ears(H: Paint, g: Pose, c: string, inner: string, tall: boolean): void {
   const up = tall ? 1 : 0
   H(1, -2, 4, 1, c)
+  H(2, -2, 2, 1, inner)
   H(1, -3 - up, 3, 1 + up, c)
   H(1, -4 - up, 2, 1, c)
   H(1, -5 - up, 1, 1, c)
@@ -126,6 +120,7 @@ function ears(H: Paint, g: Pose, c: string, inner: string, tall: boolean): void 
   H(10, -4 - up + d, 2, 1, c)
   H(11, -5 - up + d, 1, 1, c)
   H(10, -3 - up + d, 1, 1 + up, inner)
+  H(9, -2, 2, 1, inner)
 }
 
 /** 女仆头饰：一条白发带，上面一排小褶 */
@@ -138,7 +133,7 @@ function frill(H: Paint): void {
 export const LOOKS: Record<ModelLook, Girl> = {
   // 橙色长发、鬓边一朵橙花配黑缎带、奶白披肩、黑束腰、奶白长裙压橙黑两色拼片、白短靴
   claude: {
-    hair: ['#e8752a', '#f9a763', '#b4531a'],
+    hair: ['#eb712f', '#ffc16a', '#a83928'],
     cut: 'long',
     eyes: ['#c98a3a', '#c98a3a'],
     top: ['#fffaf0', '#f3e8d4', '#d8c6a6'],
@@ -168,11 +163,13 @@ export const LOOKS: Record<ModelLook, Girl> = {
       }
     },
     head: (H) => {
-      // 橙花：四瓣一芯
-      H(9, -2, 2, 1, '#f9a763')
-      H(8, -1, 4, 1, '#f08a3a')
-      H(9, 0, 2, 1, '#f9a763')
-      H(9, -1, 2, 1, GOLD)
+      // 橙花在侧鬓，用深色花托和浅色花瓣与橘发分开。
+      H(9, -2, 4, 3, INK)
+      H(10, -3, 2, 5, '#ffbd59')
+      H(9, -2, 4, 3, '#d54926')
+      H(9, -1, 4, 1, '#ffbd59')
+      H(10, -2, 2, 3, '#f17a38')
+      H(10, -1, 2, 1, C.lampCore)
       // 黑缎带和米色流苏
       H(11, 1, 1, 3, INK)
       H(12, 2, 1, 2, INK)
@@ -181,60 +178,72 @@ export const LOOKS: Record<ModelLook, Girl> = {
   },
   // 白色长卷发、淡紫龙角、龙翼龙尾、无袖白长裙高开衩、白高跟
   gpt: {
-    hair: ['#ecebf6', '#ffffff', '#b9b3d6'],
+    hair: ['#e9e7ff', '#ffffff', '#998dd1'],
     cut: 'long',
     wavy: true,
     ahoge: true,
-    eyes: ['#8a7ad8', '#8a7ad8'],
+    eyes: ['#8854dd', '#8854dd'],
     top: ['#ffffff', '#f4f2fa', '#cdc8e0'],
     sleeve: ['#ffffff', '#f4f2fa', '#cdc8e0'],
-    skirt: ['#f4f2fa', '#cdc8e0', '#ffffff'],
+    skirt: ['#f4f2ff', '#ada7df', '#ffffff'],
     skirtLen: 'long',
-    hem: ['#ffffff', '#d6d0ec'],
+    hem: ['#c9c3fc', '#938acf'],
     legs: [C.skinA, C.skinAShade],
     shoe: '#e2def2',
     back: (P, g) => {
-      const w = '#cfc4f0'
-      const lite = '#e2dbf8'
-      const bone = '#9a8fd0'
-      // 龙翼：翼骨从肩后斜上去，翼膜三片往下垂。扇的时候整片上下一格
-      const f = g.dy > 0 ? 1 : Math.round(Math.sin(g.t * 2.2 + g.seed))
-      const y = 6 + f
+      const bone = '#7965bb'
+      const w = '#ac98e8'
+      const lite = '#eddbff'
+      // 肩胛是固定支点。翼尖先抬起，再露出扇骨和两片翼膜。
+      const f = g.action === 'sleep' ? 1 : g.action === 'cheer' ? -1 : wagOf(g, 2.2)
+      const tip = 3 + 2 * f
       parts(P, g, [
-        [-4, y, 5, 1, bone],
-        [-5, y + 1, 1, 1, bone],
-        [-5, y + 1, 6, 2, w],
-        [-5, y + 3, 5, 2, w],
-        [-4, y + 5, 4, 2, w],
-        [-3, y + 7, 2, 1, w],
-        [-3, y + 1, 1, 6, bone],
-        [-1, y + 1, 1, 5, bone],
-        [-5, y + 2, 2, 1, lite],
-        [-2, y + 2, 1, 3, lite]
+        [-6, tip, 1, 4, bone],
+        [-5, tip + 1, 1, 4, w],
+        [-4, tip + 2, 1, 4, bone],
+        [-5, tip + 3, 2, 4, w],
+        [-4, tip + 4, 2, 4, lite],
+        [-5, tip + 6, 1, 2, bone],
+        [-3, 7 + f, 3, 5, w],
+        [-4, tip + 3, 1, 3, bone],
+        [-3, 6 + f, 1, 4, bone],
+        [-2, 7 + f, 2, 2, bone],
+        [-3, 10, 2, 3, w],
+        [-2, 12, 2, 2, bone],
+        [-5, tip + 2, 1, 2, lite]
       ])
       // 龙尾：粗粗的一条拖到地上，尾尖往上卷
-      const t = '#e2def2'
-      const wag = g.seated ? 0 : wagOf(g, 1.6)
+      const t = '#d5ccff'
+      const wag = wagOf(g, 1.6)
       const top = g.seated ? 13 : 17
       parts(P, g, [
-        [1, top, 2, 3, t],
-        [-1, top + 2, 3, 3, t],
-        [-3 + wag, top + 4, 3, 3, t],
-        [-5 + wag, top + 6, 3, 2, t],
-        [-6 + Math.max(wag, 0), top + 5, 1, 2, t],
-        [-1, top + 2, 1, 1, bone],
-        [-3 + wag, top + 4, 1, 1, bone],
-        [-5 + wag, top + 6, 1, 1, bone],
-        [0, top + 4, 1, 1, WHITE],
-        [-2 + wag, top + 6, 1, 1, WHITE]
+        [1, top, 2, 4, bone],
+        [-1, top + 2, 3, 4, t],
+        [-3, top + 4, 4, 3, t],
+        [-5, top + 5, 3, 2, t],
+        [-4, top + 7, 3, 1, bone],
+        [-6, top + 4 + wag, 2, 3 - wag, t],
+        [-6, top + 3 + wag, 1, 2, bone],
+        [-5, top + 4 + wag, 1, 1, GOLD],
+        [-3, top + 3, 1, 2, bone],
+        [-2, top + 5, 2, 1, WHITE],
+        [-5, top + 6, 1, 1, WHITE]
       ])
     },
     dress: (P, g, top, end) => {
       // 立领、胸前一串扣、腰间一朵绳结
-      P(5, 10, 3, 1, '#cdc8e0')
-      P(7, 11, 1, 2, '#b9b3d6')
-      P(4, 14, 5, 1, '#cdc8e0')
-      P(8, 14, 1, 1, '#a79bd6')
+      P(4, 10, 6, 1, '#9882d4')
+      P(6, 10, 2, 2, GOLD)
+      P(7, 11, 1, 2, '#7853c6')
+      P(4, 14, 6, 1, '#9882d4')
+      P(8, 14, 1, 1, GOLD)
+      if (!g.seated) {
+        P(3, 16, 1, 5, '#c3b6ee')
+        P(2, 20, 2, 1, '#a495dc')
+        P(9, 16, 1, 5, '#c3b6ee')
+        P(9, 21, 1, 1, GOLD)
+        P(5, 20, 1, 2, WHITE)
+      }
       // 开衩露一截腿
       if (!g.seated && g.walk < 0) {
         P(7, top + 4, 2, end - top - 5, C.skinA)
@@ -242,27 +251,26 @@ export const LOOKS: Record<ModelLook, Girl> = {
       }
     },
     head: (H) => {
-      // 一对往上弯的龙角：根粗尖细
-      const hc = '#c3b6ec'
-      const hs = '#8f82c6'
-      H(2, -2, 2, 2, hc)
-      H(1, -4, 2, 2, hc)
-      H(2, -6, 1, 2, hc)
-      H(2, -1, 2, 1, hs)
-      H(1, -3, 2, 1, hs)
-      H(9, -2, 2, 2, hc)
-      H(10, -4, 2, 2, hc)
-      H(10, -6, 1, 2, hc)
-      H(9, -1, 2, 1, hs)
-      H(10, -3, 2, 1, hs)
+      // 月牙形龙角，深紫角根、金环和透亮的尖端。
+      for (const x of [1, 11]) {
+        const side = x === 1 ? 1 : -1
+        H(x + side, -7, 1, 2, '#e5ceff')
+        H(x, -6, 1, 4, '#a68ae8')
+        H(x + side, -4, 1, 3, '#bfaafa')
+        H(x, -3, 1, 2, '#7155bc')
+        H(x + side, -2, 1, 2, '#7155bc')
+        H(x + side * 2, -2, 1, 1, '#9882d4')
+        H(Math.min(x, x + side), -3, 2, 1, GOLD)
+      }
       // 鬓边的白色绳结花
       H(10, 2, 2, 2, WHITE)
-      H(10, 3, 1, 1, '#b9b3d6')
+      H(11, 2, 1, 1, '#7051bc')
+      H(12, 6, 1, 2, GOLD)
     }
   },
   // 蓝紫渐变长卷发、猫耳猫尾、四芒星发卡、异色瞳、露腰短上衣配紫腰封、白袜套、厚底鞋
   gemini: {
-    hair: ['#5b63d8', '#8f8cf0', '#3c41a8'],
+    hair: ['#5755cd', '#a19dff', '#343285'],
     cut: 'long',
     wavy: true,
     ahoge: true,
@@ -286,9 +294,9 @@ export const LOOKS: Record<ModelLook, Girl> = {
         [1, top + 1, 2, 2, '#5b63d8'],
         [-1, top + 2, 3, 2, '#5b63d8'],
         [-3, top, 3, 4, '#6f68dc'],
-        [-4 + wag, top - 3, 3, 4, '#8a6ae0'],
-        [-4 + wag, top - 5, 2, 2, '#b07ae4'],
-        [-3 + wag, top - 6, 2, 1, '#d58ae8'],
+        [-5 + wag, top - 3, 3, 4, '#8a6ae0'],
+        [-5 + wag, top - 5, 2, 2, '#b07ae4'],
+        [-4 + wag, top - 6, 2, 1, '#f9bafa'],
         [-3, top + 1, 1, 2, '#8f8cf0']
       ])
     },
@@ -311,14 +319,14 @@ export const LOOKS: Record<ModelLook, Girl> = {
       H(-1, 0, 2, 2, '#5b63d8')
       H(-1, 0, 1, 1, '#8f8cf0')
       // 四芒星发卡
-      H(10, 0, 1, 3, '#9fe0f0')
-      H(9, 1, 3, 1, GOLD)
+      H(10, -1, 1, 5, '#9fe0f0')
+      H(8, 1, 5, 1, GOLD)
       H(10, 1, 1, 1, WHITE)
     }
   },
   // 金色长卷双马尾扎黑蝴蝶结、头侧一对小蝙蝠翼、黑金小皇冠、红里子立领、黑色哥特长裙金边红衬裙、黑丝高跟
   grok: {
-    hair: ['#f0c650', '#fbe6a0', '#c8942a'],
+    hair: ['#f8bf46', '#fff1a5', '#bd6624'],
     cut: 'twin',
     wavy: true,
     ahoge: true,
@@ -364,6 +372,7 @@ export const LOOKS: Record<ModelLook, Girl> = {
       H(8, -4, 1, 1, GOLD)
       H(4, -3, 5, 1, '#c8a050')
       H(6, -3, 1, 1, '#c02a3c')
+      H(6, -5, 1, 1, GOLD)
       // 扎马尾的黑蝴蝶结
       H(-2, -1, 3, 2, INK)
       H(-1, -2, 1, 1, INK)
@@ -378,13 +387,15 @@ export const LOOKS: Record<ModelLook, Girl> = {
       H(13, 1 + d, 2, 1, '#4a2a44')
       H(13, 2 + d, 3 - d, 1, '#4a2a44')
       H(13, 3 + d, 1, 1, '#4a2a44')
+      H(-2, 0, 2, 1, C.rose)
+      H(12, 0, 2, 1, C.rose)
       // 小虎牙
       if (g.talking) H(8, 8, 1, 1, WHITE)
     }
   },
   // 蓝色长卷发发梢泛青、女仆头饰、鲸鳍耳、藏青女仆裙配白围裙、白裤袜、鲸尾
   deepseek: {
-    hair: ['#2f5aa8', '#5a86d6', '#1e3c78'],
+    hair: ['#3257b7', '#64b4ff', '#1f2b69'],
     cut: 'long',
     wavy: true,
     ahoge: true,
@@ -401,8 +412,8 @@ export const LOOKS: Record<ModelLook, Girl> = {
     shoe: '#1c2448',
     back: (P, g) => {
       // 鲸尾：从裙子后面伸出来往上翘，尾鳍分两叉。慢慢地摆
-      const t = '#2a3564'
-      const lite = '#4a5a94'
+      const t = '#325898'
+      const lite = '#69cbf6'
       const wag = g.seated ? 0 : wagOf(g, 1.4)
       const top = g.seated ? 12 : 17
       parts(P, g, [
@@ -450,11 +461,13 @@ export const LOOKS: Record<ModelLook, Girl> = {
       H(1, 2, 2, 1, '#3aa0d8')
       H(11, 1, 1, 2, '#3aa0d8')
       H(12, 2, 1, 3, WHITE)
+      H(0, 4, 2, 1, C.codeC)
+      H(1, 5, 1, 1, GOLD)
     }
   },
   // 蓝紫长卷发加一条搭在胸前的麻花辫、歪戴的小圆帽、白旗袍配藏青披帛、蓝裙白褶边、白手套
   qwen: {
-    hair: ['#6f86e6', '#a3b4f6', '#4a5cc0'],
+    hair: ['#7484e7', '#bfdeff', '#484899'],
     cut: 'braid',
     wavy: true,
     eyes: ['#6a6ad8', '#6a6ad8'],
@@ -495,7 +508,9 @@ export const LOOKS: Record<ModelLook, Girl> = {
       H(6, -4, 2, 1, '#3a3a84')
       H(5, -1, 7, 1, WHITE)
       H(11, -2, 1, 1, WHITE)
-      H(8, -3, 1, 1, GOLD)
+      H(7, -3, 3, 1, GOLD)
+      H(8, -4, 1, 3, GOLD)
+      H(8, -3, 1, 1, WHITE)
       H(12, 0, 1, 3, '#8ea0f4')
       // 耳后的麻花盘发
       H(1, 1, 2, 1, '#a3b4f6')
@@ -503,7 +518,7 @@ export const LOOKS: Record<ModelLook, Girl> = {
   },
   // 银白长卷发发梢泛蓝、女仆头饰、月牙和三棱镜发卡、星空披风、藏青束腰、白裙、白裤袜
   kimi: {
-    hair: ['#e4e4f2', '#ffffff', '#b0b2cc'],
+    hair: ['#dbdefd', '#ffffff', '#879acf'],
     cut: 'long',
     wavy: true,
     tips: '#b8cef0',
@@ -547,8 +562,10 @@ export const LOOKS: Record<ModelLook, Girl> = {
     head: (H) => {
       frill(H)
       // 月牙
-      H(9, -3, 2, 1, '#d8d8e4')
-      H(10, -2, 1, 1, '#d8d8e4')
+      H(8, -5, 2, 1, GOLD)
+      H(7, -4, 1, 2, GOLD)
+      H(8, -3, 3, 1, GOLD)
+      H(6, -1, 2, 1, '#545087')
       // 三棱镜：黑三角，折出一道彩虹
       H(10, -1, 1, 1, INK)
       H(9, 0, 3, 1, INK)
@@ -563,7 +580,7 @@ export const LOOKS: Record<ModelLook, Girl> = {
   },
   // 黑色长直发、狐耳狐尾、推到额头上的眼罩、白衬衫黑束腰、黑白长裙灰褶边、白短靴
   glm: {
-    hair: ['#1e1a24', '#3c3646', '#100e14'],
+    hair: ['#312940', '#74648b', '#181223'],
     cut: 'long',
     eyes: ['#5a5868', '#5a5868'],
     top: ['#ffffff', '#f0f0f4', '#c8c8d0'],
@@ -576,8 +593,8 @@ export const LOOKS: Record<ModelLook, Girl> = {
     shoe: '#f4f4f6',
     back: (P, g) => {
       // 大狐尾：黑的，尾尖一大截白，蓬蓬地垂在身后
-      const t = '#26222c'
-      const fur = '#3c3646'
+      const t = '#372c47'
+      const fur = '#74648b'
       const tip = '#f0eef4'
       const wag = g.seated ? 0 : wagOf(g, 2)
       const top = g.seated ? 10 : 13
@@ -617,6 +634,7 @@ export const LOOKS: Record<ModelLook, Girl> = {
       // 推到额头上的眼罩：黑底白褶边，画着闭着的眼
       H(3, 0, 7, 2, '#16141a')
       H(3, -1, 7, 1, WHITE)
+      H(3, 0, 1, 1, C.codeC)
       H(4, 1, 2, 1, '#8a8698')
       H(7, 1, 2, 1, '#8a8698')
       // 鬓边的银铃
@@ -627,7 +645,7 @@ export const LOOKS: Record<ModelLook, Girl> = {
   },
   // 橙色短卷发发梢泛粉、奶白报童帽配粉帽带和蝴蝶结、奶白长外套粉里子、粉色挂绳、格子铅笔裙开衩、白短袜、粉白球鞋
   minimax: {
-    hair: ['#f08a5a', '#fbb890', '#c8603a'],
+    hair: ['#ff9064', '#ffca88', '#b0413d'],
     cut: 'short',
     wavy: true,
     tips: '#f47a9a',
@@ -640,6 +658,8 @@ export const LOOKS: Record<ModelLook, Girl> = {
     socks: WHITE,
     shoe: '#fffaf2',
     sole: '#f2889c',
+    cuff: [3, '#f2889c'],
+    farCuff: true,
     back: (P, g) => {
       // 外套后摆：奶白面、粉里子，走起来往后飘
       if (g.seated) return
@@ -672,9 +692,6 @@ export const LOOKS: Record<ModelLook, Girl> = {
         // 侧面开衩露出粉衬里
         P(8, top + 3, 1, end - top - 3, '#f2889c')
         P(9, top + 3, 1, end - top - 3, '#5a3a34')
-        // 袜口一圈粉
-        P(4, 22, 2, 1, '#f2889c')
-        P(7, 22, 2, 1, '#f2889c')
       }
     },
     head: (H) => {
@@ -690,6 +707,9 @@ export const LOOKS: Record<ModelLook, Girl> = {
       H(9, 0, 4, 1, cream)
       H(12, 0, 2, 1, shade)
       H(1, -1, 2, 2, '#e0607a')
+      H(3, -2, 1, 3, C.rose)
+      H(2, -1, 1, 1, WHITE)
+      H(6, -4, 3, 1, WHITE)
       H(0, 0, 1, 1, '#e0607a')
       // 翘出帽子的几缕头发
       H(-1, 1, 1, 1, '#f08a5a')
@@ -700,7 +720,7 @@ export const LOOKS: Record<ModelLook, Girl> = {
   },
   // 银白长双马尾带橙色挑染、白兜帽上一对兔耳、橙色机能外套、黑百褶裙、一黑一白过膝袜、橙白球鞋
   mimo: {
-    hair: ['#e6e2e0', '#ffffff', '#b8b0ac'],
+    hair: ['#f2ece6', '#ffffff', '#aa90a2'],
     cut: 'twin',
     wavy: true,
     ahoge: true,
@@ -715,7 +735,9 @@ export const LOOKS: Record<ModelLook, Girl> = {
     farLegs: ['#f4f2f0', '#d0ccc8'],
     shoe: '#f07a1e',
     sole: WHITE,
-    dress: (P, g) => {
+    cuff: [5, '#f07a1e'],
+    farCuff: true,
+    dress: (P) => {
       // 敞开的橙外套：后背和前襟是橙的，中间露白卫衣和两根橙抽绳
       P(3, 10, 3, 5, '#f07a1e')
       P(3, 10, 1, 5, '#c05a10')
@@ -729,11 +751,6 @@ export const LOOKS: Record<ModelLook, Girl> = {
       // 兜帽堆在后颈
       P(2, 9, 3, 2, WHITE)
       P(2, 10, 2, 1, '#d0ccc8')
-      if (!g.seated) {
-        // 过膝袜口的橙圈
-        P(4, 20, 2, 1, '#f07a1e')
-        P(7, 20, 2, 1, '#f07a1e')
-      }
     },
     head: (H, g) => {
       // 白兜帽罩着头顶，上面一对兔耳：白边橙芯。抖的时候近的那只折一下
@@ -749,6 +766,8 @@ export const LOOKS: Record<ModelLook, Girl> = {
       H(9, -7 + d, 2, 2, WHITE)
       H(9, -6 + d, 1, 3 - d, '#f07a1e')
       H(8, -3, 2, 1, '#2a2628')
+      H(1, -3, 2, 1, '#2a2628')
+      H(6, -2, 2, 1, '#f07a1e')
       // 刘海上的橙色 X 发卡
       H(8, 2, 1, 1, '#f07a1e')
       H(10, 2, 1, 1, '#f07a1e')
@@ -760,7 +779,7 @@ export const LOOKS: Record<ModelLook, Girl> = {
   },
   // 紫色头发发梢泛青、高高的侧马尾套一个青色发圈、白色露腰短上衣、白百褶短裙罩青纱、不成对的袜子、白球鞋
   doubao: {
-    hair: ['#8a5ae0', '#b08af4', '#6038b8'],
+    hair: ['#8754e5', '#d2a1ff', '#4a2795'],
     cut: 'side',
     wavy: true,
     mid: '#6a8ae8',
@@ -776,6 +795,7 @@ export const LOOKS: Record<ModelLook, Girl> = {
     farSocks: '#8a5ae0',
     shoe: WHITE,
     sole: '#6038b8',
+    cuff: [3, '#5ac8f0'],
     back: (P, g) => {
       // 腰后垂下的两条长飘带：一条青、一条紫，跟着步子甩
       if (g.seated) return
@@ -802,8 +822,6 @@ export const LOOKS: Record<ModelLook, Girl> = {
       if (!g.seated) {
         P(8, 16, 1, 2, '#4a4a58')
         P(8, 18, 1, 1, '#3a34b8')
-        // 近腿的袜口一圈青
-        P(7, 22, 2, 1, '#5ac8f0')
       }
     },
     head: (H) => {
@@ -811,6 +829,10 @@ export const LOOKS: Record<ModelLook, Girl> = {
       H(0, -2, 2, 1, '#5ac8f0')
       H(-1, -1, 1, 2, '#5ac8f0')
       H(1, -1, 1, 1, '#3aa0d8')
+      H(0, -3, 1, 4, C.screenGlow)
+      H(-1, -2, 3, 1, C.screenGlow)
+      H(0, -2, 1, 1, WHITE)
+      H(10, 1, 2, 1, '#5ac8f0')
     }
   }
 }
@@ -834,16 +856,16 @@ function strand(
 ): void {
   const [, hi, sh] = a.hair
   for (let y = y0; y <= y1; y++) {
-    // 越往下甩得越开
-    const s = y > y0 + 12 ? sway : y > y0 + 8 ? Math.sign(sway) * Math.min(1, Math.abs(sway)) : 0
-    const x = left(y) + (y > y0 + 8 ? s : 0)
+    const x = left(y) + (y > y0 + 8 ? sway : 0)
     const w = right - x + 1
     if (w <= 0) continue
     const color = gradient(a, y, y1)
     H(x, y, w, 1, color)
-    // 外缘一格暗部；渐变段不压暗，留着亮色
-    if (color === a.hair[0]) H(x, y, 1, 1, sh)
-    if (color === a.hair[0] && y % 5 === 3 && w > 2) H(x + 1, y, 1, 1, hi)
+    if (color === a.hair[0]) {
+      H(x, y, 1, 1, sh)
+      if (w >= 3 && (y % 7 === 2 || y % 7 === 3)) H(x + 1, y, 1, 1, hi)
+      if (w >= 4 && y > y0 + 5) H(right - 1, y, 1, 1, sh)
+    } else if (w > 2 && y % 3 === 1) H(x + 1, y, 1, 1, hi)
   }
 }
 
@@ -921,44 +943,56 @@ function backHair(a: Girl, H: Paint, g: Pose): void {
 /** 头顶、刘海、鬓发：画在脸上面 */
 function frontHair(a: Girl, H: Paint, g: Pose): void {
   const [c, hi, sh] = a.hair
-  H(3, -2, 7, 1, c)
+  // 蓬起的发顶、发际线下的投影、断开的两段反光。
+  H(3, -2, 7, 1, sh)
   H(2, -1, 9, 1, c)
   H(1, 0, 11, 3, c)
-  // 天使环
-  H(4, -1, 3, 1, hi)
-  H(3, 0, 2, 1, hi)
+  H(0, 1, 1, 4, c)
+  H(12, 1, 1, 4, sh)
+  H(3, -1, 4, 1, hi)
+  H(1, 0, 2, 1, hi)
+  H(1, 1, 1, 1, hi)
   H(8, 0, 2, 1, hi)
-  // 耳后那一侧的鬓发
+  H(10, 1, 1, 1, hi)
+  H(0, 4, 1, 5, sh)
   H(1, 3, 2, 6, c)
-  H(1, 3, 1, 6, sh)
+  H(1, 6, 1, 3, sh)
+  H(2, 4, 1, 2, hi)
   if (a.ahoge) {
     // 呆毛：走路时跟着一颠一颠
-    const bob = g.walk === 1 || g.walk === 3 ? 1 : 0
+    const bob = g.walk >= 0 ? g.lift : g.action === 'sleep' ? 1 : 0
     H(6, -3 + bob, 1, 1, c)
     H(7, -4 + bob, 2, 1, c)
     H(8, -3 + bob, 1, 1, hi)
   }
-  if (a.cut === 'bob') {
-    // 齐刘海 + 齐耳
-    H(2, 3, 9, 1, c)
-    H(10, 4, 2, 6, c)
-    H(2, 9, 1, 1, c)
-    return
+  // 齐、偏、碎刘海各留出瞳孔上方的两格，鬓发收在脸颊两侧。
+  if (a.cut === 'short' || a.cut === 'bob') {
+    H(2, 2, 10, 1, sh)
+    H(3, 2, 3, 1, c)
+    H(8, 2, 2, 1, c)
+    H(6, 3, 1, 1, sh)
+  } else if (a.cut === 'side' || a.cut === 'braid' || a.ahoge) {
+    H(3, 1, 1, 2, sh)
+    H(4, 2, 2, 1, sh)
+    H(5, 3, 2, 1, c)
+    H(6, 3, 1, 1, sh)
+    H(7, 2, 1, 1, hi)
+    H(9, 2, 2, 1, sh)
+  } else {
+    H(2, 2, 2, 2, c)
+    H(4, 2, 1, 1, sh)
+    H(6, 2, 2, 2, c)
+    H(7, 3, 1, 1, sh)
+    H(10, 2, 1, 1, sh)
   }
-  // 碎刘海：三缕，眼睛那两格露出来
-  H(2, 3, 2, 1, c)
-  H(6, 3, 2, 1, c)
-  H(10, 3, 1, 1, c)
-  H(7, 4, 1, 1, c)
-  // 脸前那一侧的鬓发，长发的垂到下巴下面，发梢带渐变色
-  const long = a.cut !== 'short'
-  const lockEnd = long ? 10 : 8
-  H(11, 2, 1, lockEnd - 1, c)
-  H(10, 6, 1, long ? 4 : 2, c)
-  if (long && (a.tips || a.mid)) {
-    H(11, lockEnd - 1, 1, 2, a.tips ?? a.mid!)
-    H(10, 9, 1, 1, a.tips ?? a.mid!)
-  }
+  const short = a.cut === 'short'
+  H(11, 2, 1, short ? 6 : 8, c)
+  H(12, 4, 1, short ? 3 : 5, sh)
+  H(11, 4, 1, 2, hi)
+  H(10, 8, 1, short ? 1 : 3, a.tips ?? sh)
+  H(2, 8, 1, 3, sh)
+  H(1, 9, 1, 2, c)
+  if (!short) H(11, 9, 1, 2, a.tips ?? c)
   if (a.cut === 'twin') {
     // 前面这条马尾
     const sway = swayOf(g)
@@ -982,43 +1016,56 @@ function frontHair(a: Girl, H: Paint, g: Pose): void {
     // 麻花辫搭在胸前：一节亮一节暗，辫梢系一个蝴蝶结
     // 坐着时辫梢搭在腿上，短一截
     const end = g.seated ? 14 : 17
-    H(10, 9, 2, end - 9, c)
-    for (let y = 9; y < end; y += 2) H(10, y, 2, 1, hi)
-    for (let y = 10; y < end; y += 2) H(11, y, 1, 1, sh)
-    H(9, end, 4, 1, '#8ea0f4')
-    H(10, end + 1, 2, 1, c)
+    const sway = swayOf(g)
+    for (let y = 9; y < end; y++) {
+      const x = 10 + (y >= end - 3 ? sway : 0)
+      H(x, y, 2, 1, c)
+      H(x + (y % 2), y, 1, 1, y % 2 ? hi : sh)
+    }
+    H(9 + sway, end, 4, 1, '#8ea0f4')
+    H(10 + sway, end, 1, 1, GOLD)
+    H(10 + sway, end + 1, 2, 1, c)
   }
 }
 
 function face(a: Girl, H: Paint, b: Body, g: Pose): void {
-  const skin = b.skin
-  H(3, 1, 7, 1, skin)
-  H(2, 2, 9, 6, skin)
-  H(3, 8, 7, 1, skin)
-  H(4, 9, 5, 1, skin)
-  H(2, 2, 1, 6, b.skinShade)
-  H(4, 9, 1, 1, b.skinShade)
-  if (g.closed) {
-    // 闭眼：弯弯的一道，眼角往下带一格
-    H(4, 5, 2, 1, LASH)
-    H(3, 6, 1, 1, LASH)
-    H(8, 5, 2, 1, LASH)
-    H(10, 6, 1, 1, LASH)
-  } else {
-    // 大眼睛：上睫毛（近眼外角翘一格）、高光、瞳色两行，下面一行浅一点
-    H(4, 4, 2, 1, LASH)
-    H(8, 4, 3, 1, LASH)
-    H(4, 5, 1, 1, WHITE)
-    H(5, 5, 1, 1, a.eyes[0])
-    H(8, 5, 1, 1, WHITE)
-    H(9, 5, 1, 1, a.eyes[1])
-    H(4, 6, 2, 1, a.eyes[0])
-    H(8, 6, 2, 1, a.eyes[1])
+  const smile = g.action === 'cheer' && g.key >= 2
+  const gaze = g.action === 'gaze' && g.key > 0
+  H(2, 2, 10, 6, b.skin)
+  H(3, 8, 8, 1, b.skin)
+  H(4, 9, 6, 1, b.skinShade)
+  H(5, 9, 4, 1, b.skin)
+  H(2, 2, 10, 2, b.skinShade)
+  H(3, 4, 1, 4, b.skinShade)
+  H(5, 3, 5, 1, b.skin)
+  // 三格宽的虹膜。亮点朝窗户一侧，凝视远处时抬眼，打瞌睡时眼尾垂下。
+  for (const near of [false, true]) {
+    const x = near ? 8 : 4
+    const eye = a.eyes[near ? 1 : 0]
+    if (g.closed) {
+      const happy = smile || g.action === 'stretch'
+      H(x, 6, 2, 1, LASH)
+      H(x + (near ? 2 : -1), happy ? 7 : 5, 1, 1, LASH)
+    } else {
+      const y = gaze ? 3 : 4
+      H(x - (near ? 0 : 1), y, 3, 1, LASH)
+      H(x, y + 1, 2, 2, LASH)
+      H(x, y + 1, 1, 1, WHITE)
+      H(x, y + 2, 2, 1, eye)
+      if (!near) H(x - 1, y + 1, 1, 2, WHITE)
+      else H(x + 2, y + 1, 1, 1, WHITE)
+    }
   }
-  H(3, 7, 1, 1, BLUSH)
-  H(9, 7, 1, 1, BLUSH)
-  if (g.talking) H(7, 7, 1, 2, '#c8505a')
-  else H(7, 8, 1, 1, MOUTH)
+  H(3, 7, 1, 1, C.blush)
+  H(10, 7, 1, 1, C.blush)
+  if (smile || g.talking) {
+    H(6, 7, 2, 2, MOUTH)
+    H(6, 8, 2, 1, C.roseLight)
+  } else if (g.action === 'sleep' && g.key === 2) {
+    H(7, 8, 1, 2, MOUTH)
+  } else {
+    H(7, 8, 1, 1, MOUTH)
+  }
 }
 
 export function girl(look: ModelLook, b: Body, g: Pose): void {
@@ -1058,24 +1105,23 @@ export function girl(look: ModelLook, b: Body, g: Pose): void {
   } else {
     const rows = { mini: 5, knee: 6, pencil: 6, long: 9 }[a.skirtLen]
     skirtEnd = 15 + rows
-    // 腿：走路时一前一后，中间两拍并拢
-    const walk = g.walk
-    const legsAt: [number, number] =
-      walk === 0 || walk === 2 ? (walk === 0 ? [3, 8] : [8, 3]) : walk < 0 ? [4, 7] : [5, 6]
-    const shoeTop = a.sole ? 24 : 25
-    for (const [i, x] of legsAt.entries()) {
-      const far = i === 0
-      P(x, skirtEnd, 2, shoeTop - skirtEnd, far ? farLeg : leg)
-      if (!far) P(x, skirtEnd, 1, shoeTop - skirtEnd, legShade)
-      else if (a.farLegs) P(x, skirtEnd, 1, shoeTop - skirtEnd, farLegShade)
+    // 先画脚再盖裙摆。袜口和鞋跟绑在脚上，提脚时跟着一起离地。
+    for (const far of [true, false]) {
+      const { x, y } = foot(g, far)
+      const top = y - (a.sole ? 1 : 0)
+      const shade = far ? farLegShade : legShade
+      P(x, 19, 2, top - 19, far ? farLeg : leg)
+      P(x, 19, 1, top - 19, shade)
       const socks = far ? (a.farSocks ?? a.socks) : a.socks
-      if (socks) P(x, 22, 2, shoeTop - 22, socks)
-      // 近的那只鞋尖往前多一格
-      P(x, shoeTop, far ? 2 : 3, 1, a.shoe)
-      if (a.sole) P(x, 25, far ? 2 : 3, 1, a.sole)
+      if (socks) P(x, y - 3, 2, top - y + 3, socks)
+      if (a.cuff && (!far || a.farCuff)) P(x, y - a.cuff[0], 2, 1, a.cuff[1])
+      P(x, top - 1, 2, 2, a.shoe)
+      P(x + 2, top, 1, 1, a.shoe)
+      P(x, top - 1, 1, 1, far ? shade : a.skirt[2])
+      if (a.sole) P(x, y, 3, 1, a.sole)
     }
     // 裙子：上窄下宽，走起来裙摆往后带
-    const sway = walk === 0 ? -1 : walk === 2 ? 1 : 0
+    const sway = g.walk >= 0 ? swayOf(g) : 0
     const hemRows = a.hem ? 1 : 0
     const last = skirtEnd - 1
     if (a.skirtLen === 'pencil') {
@@ -1097,6 +1143,10 @@ export function girl(look: ModelLook, b: Body, g: Pose): void {
         if (!isHem && !isTrim) {
           P(x, y, 2, 1, skShade)
           if (a.panel && i > 0) P(a.panel[0] + s, y, a.panel[1], 1, a.panel[2])
+          if (a.skirtLen === 'long' && i >= 3) {
+            P(x + w - 2, y, 1, 1, skShade)
+            P(x + 3, y, 1, 1, skShade)
+          }
           // 百褶：隔一格一道暗线
           if (a.skirtLen === 'mini' && i > 0)
             for (let px = x + 3; px < x + w; px += 3) P(px, y, 1, 1, skShade)

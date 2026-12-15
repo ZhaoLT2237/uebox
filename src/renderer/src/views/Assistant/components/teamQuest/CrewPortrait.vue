@@ -7,6 +7,7 @@
     :style="{
       width: `${PORTRAIT_W * unit}px`,
       height: `${PORTRAIT_H * unit}px`,
+      marginTop: `${-PORTRAIT_BLEED.top * unit}px`,
       marginLeft: `${-PORTRAIT_BLEED.left * unit}px`,
       marginRight: `${-PORTRAIT_BLEED.right * unit}px`
     }"
@@ -30,7 +31,15 @@ import { cssPerPixel } from './pixelScale'
  * 减少动效时只画一帧。
  */
 const props = withDefaults(
-  defineProps<{ crew: number; hairStyle: number; look?: ModelLook; pose: Pose; scale?: number }>(),
+  defineProps<{
+    crew: number
+    hairStyle: number
+    look?: ModelLook
+    pose: Pose
+    scale?: number
+    /** 制作人戴皇冠，模型未知时保留西装和耳麦 */
+    producer?: boolean
+  }>(),
   { scale: 2 }
 )
 
@@ -45,7 +54,7 @@ function draw(): void {
   const time = resolvedMotion.value === 'reduced' ? 1 : performance.now() / 1000
   drawPortraitV2(
     ctx,
-    { crew: props.crew, style: props.hairStyle, look: props.look },
+    { crew: props.crew, style: props.hairStyle, look: props.look, producer: props.producer },
     props.pose,
     time
   )
@@ -55,12 +64,15 @@ function schedule(): void {
   if (timer) clearInterval(timer)
   timer = null
   draw()
-  // 动作本身是逐格的（敲两下、眨一下），一秒六帧够了
-  if (resolvedMotion.value !== 'reduced') timer = setInterval(draw, 160)
+  // 逐格绘制。最快的敲键和落笔每秒十格，避免漏掉交替的两只手。
+  if (resolvedMotion.value !== 'reduced') timer = setInterval(draw, 1000 / 12)
 }
 
 onMounted(schedule)
-watch(() => [props.crew, props.hairStyle, props.look, props.pose, resolvedMotion.value], schedule)
+watch(
+  () => [props.crew, props.hairStyle, props.look, props.pose, props.producer, resolvedMotion.value],
+  schedule
+)
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
 })

@@ -45,6 +45,7 @@ import {
 } from '@core/shared/agentTeam'
 
 import { useTeamLabels } from '../teamBoardLabels'
+import type { ModelLook } from './modelLook'
 import {
   actorId,
   officeMembers,
@@ -62,6 +63,7 @@ import { loadSprites, type SpriteSet } from './v2/spritesV2'
 
 const props = defineProps<{
   team: TeamStateView
+  producerLook?: ModelLook
   /** 这条对话正在跑 */
   running?: boolean
   /** 内核 session：制作人调工具的推送按它认 */
@@ -111,11 +113,14 @@ let lastTeam: TeamStateView | null = null
 
 function syncSim(fresh = false): void {
   const team = props.team
-  sim.sync(officeMembers(team, tools.value), producerMode(team, !!props.running), { fresh })
+  sim.sync(officeMembers(team, tools.value), producerMode(team, !!props.running), {
+    fresh,
+    producerLook: props.producerLook
+  })
 }
 
 watch(
-  () => [props.team, props.running, tools.value] as const,
+  () => [props.team, props.running, tools.value, props.producerLook] as const,
   ([team]) => {
     const fresh = lastTeam === null
     syncSim(fresh)
@@ -416,7 +421,7 @@ watch(
   () => measure()
 )
 watch(
-  () => [hoverId.value, props.selected, props.highlight],
+  () => [hoverId.value, props.selected, props.highlight, props.producerLook],
   () => render()
 )
 

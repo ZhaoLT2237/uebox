@@ -360,7 +360,11 @@ export class OfficeSim {
    * 把这一刻每个人「该干嘛」交进来。新来的从左边门口走进来；
    * 名册里没了的直接离场。
    */
-  sync(members: MemberInput[], producer: Mode, options: { fresh?: boolean } = {}): void {
+  sync(
+    members: MemberInput[],
+    producer: Mode,
+    options: { fresh?: boolean; producerLook?: ModelLook } = {}
+  ): void {
     const ids = new Set(members.map((m) => m.id))
     let changed = false
     for (const id of [...this.actors.keys()]) {
@@ -392,12 +396,14 @@ export class OfficeSim {
       }
       this.actors.set(member.id, actor)
     }
-    if (!this.actors.has(PRODUCER_ID)) {
-      const boss = this.spawn(PRODUCER_ID, '', 6, -1, true)
+    let boss = this.actors.get(PRODUCER_ID)
+    if (!boss) {
+      boss = this.spawn(PRODUCER_ID, '', 6, -1, true)
       boss.x = this.layout.producerX
       this.actors.set(PRODUCER_ID, boss)
     }
-    this.setMode(this.actors.get(PRODUCER_ID)!, producer)
+    boss.look = options.producerLook
+    this.setMode(boss, producer)
     if (changed) {
       this.resize(this.layout.width)
       if (options.fresh) for (const actor of this.actors.values()) this.snapToGoal(actor)
@@ -1041,8 +1047,10 @@ function steam(x: number, y: number): Particle {
   return { kind: 'steam', x, y, vx: 0, vy: -6, life: 0, max: 1.6 }
 }
 
-function workPose(tool: ToolKind | 'think'): Pose {
+export function workPose(tool: ToolKind | 'think'): Pose {
   switch (tool) {
+    case 'talk':
+      return 'chat'
     case 'read':
       return 'read'
     case 'run':

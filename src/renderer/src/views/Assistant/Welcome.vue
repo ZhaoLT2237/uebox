@@ -294,6 +294,7 @@
           v-if="teamBoard.team.value"
           docked
           :team="teamBoard.team.value"
+          :producer-model="sid ? chatStore.getModel(sid) : undefined"
           :session-id="browserSessionId || ''"
           :activity="teamBoard.activity.value"
           :running="isGenerating"

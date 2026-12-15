@@ -16,12 +16,7 @@
       <div class="banner-main">
         <div class="banner-kicker">
           <PixelSprite :art="FLAG" :scale="2" />
-          <PixelLabel
-            :text="t('assistant.teamBoard.ui.quest')"
-            :color="P.muted"
-            :size="12"
-            :scale="1"
-          />
+          {{ t('assistant.teamBoard.ui.quest') }}
         </div>
         <p class="banner-goal" :title="objective">{{ objective }}</p>
         <p v-if="team.latestRequest" class="banner-latest" :title="team.latestRequest">
@@ -54,19 +49,54 @@
 
     <!-- 队员 -->
     <header class="q-head">
+      <PixelSprite :art="PARTY" :scale="2" />
       <PixelLabel :text="t('assistant.teamBoard.ui.crew')" :color="P.paper" :shadow="P.ink" />
-      <PixelText :text="String(model.crew.length)" :color="P.muted" :scale="2" />
+      <PixelText :text="String(model.crew.length + 1)" :color="P.sea" :scale="2" />
     </header>
     <p v-if="!model.crew.length" class="q-empty">{{ t('assistant.teamBoard.ui.recruiting') }}</p>
-    <div v-else ref="crewGridRef" class="crew-grid">
+    <div ref="crewGridRef" class="crew-grid">
+      <!-- 制作人：不在名册里，没有详情可展开，也不能换模型、辞退（模型跟着对话走） -->
+      <div
+        class="crew-card is-producer q-frame"
+        :class="`is-${producer.mood}`"
+        :style="{ order: 0 }"
+        data-row-item="0"
+      >
+        <span class="card-figure">
+          <span v-if="producer.mood === 'wait'" class="card-fx">
+            <span class="q-dots is-small" aria-hidden="true"><i /><i /><i /></span>
+          </span>
+          <CrewPortrait
+            :crew="-1"
+            :hair-style="PRODUCER_STYLE"
+            :look="producer.look"
+            producer
+            :pose="producer.mood === 'work' ? 'write' : producer.mood === 'wait' ? 'chat' : 'stand'"
+            :scale="3"
+          />
+          <span class="card-floor" />
+        </span>
+        <span class="card-body">
+          <span class="bubble" :class="`is-${producer.mood}`" :title="producerSay">
+            <span class="bubble-text">{{ producerSay }}</span>
+          </span>
+          <span class="card-name-row">
+            <span class="card-swatch" :style="{ background: crewColor(-1) }" />
+            <span class="card-name">{{ t('assistant.teamBoard.producer') }}</span>
+          </span>
+          <span v-if="producer.model" class="card-model" :title="producer.model">
+            {{ producer.model }}
+          </span>
+        </span>
+      </div>
       <button
         v-for="(c, i) in model.crew"
         :key="c.id"
         type="button"
         class="crew-card q-frame"
         :class="[`is-${c.mood}`, { 'is-selected': selected === c.id }]"
-        :style="{ order: i * 2 }"
-        :data-row-item="i"
+        :style="{ order: (i + 1) * 2 }"
+        :data-row-item="i + 1"
         :aria-expanded="selected === c.id"
         @click="emit('select', selected === c.id ? null : c.id)"
         @mouseenter="emit('hover', c.id)"
@@ -247,8 +277,9 @@
 
     <!-- 成果 -->
     <header class="q-head">
+      <PixelSprite :art="CHEST" :scale="2" />
       <PixelLabel :text="t('assistant.teamBoard.ui.loot')" :color="P.paper" :shadow="P.ink" />
-      <PixelText :text="String(shelfDone)" :color="P.muted" :scale="2" />
+      <PixelText :text="String(shelfDone)" :color="P.gold" :scale="2" />
       <span v-if="shelf.some((j) => j.state === 'done')" class="q-hint">
         {{ t('assistant.teamBoard.ui.lootHint') }}
       </span>
@@ -561,17 +592,32 @@ import {
   type BoardModel,
   type CrewView,
   type JobView,
-  type LogEntry
+  type LogEntry,
+  type ProducerView
 } from '../teamBoardModel'
 import { useTeamLabels } from '../teamBoardLabels'
 import { recentSteps, shortTarget } from '../teamBoardView'
-import type { Pose } from '../teamOffice/officeSim'
+import { toolKind } from '../teamOffice/officeActivity'
+import { workPose, type Pose } from '../teamOffice/officeSim'
 import { crewColor } from '../teamOffice/officeStyle'
 import CrewPortrait from './CrewPortrait.vue'
 import PixelLabel from './PixelLabel.vue'
 import PixelSprite from './PixelSprite.vue'
 import PixelText from './PixelText.vue'
-import { BOLT, CHECK, CROSS, FLAG, LOCK, NOTE_COLORS, QUILL, SCROLL, TORN, ZZ } from './pixelArt'
+import {
+  BOLT,
+  CHECK,
+  CHEST,
+  CROSS,
+  FLAG,
+  LOCK,
+  NOTE_COLORS,
+  PARTY,
+  QUILL,
+  SCROLL,
+  TORN,
+  ZZ
+} from './pixelArt'
 import { QUEST_PALETTE, QUEST_VARS } from './questPalette'
 import { useRowInsert } from './useRowInsert'
 
@@ -583,6 +629,7 @@ const props = defineProps<{
   selected: string | null
   modelChoices?: TeamModelCandidate[]
   modelsLoaded?: boolean
+  producer: ProducerView
 }>()
 const emit = defineEmits<{
   select: [id: string | null]
@@ -604,6 +651,7 @@ const P = {
   paper: QUEST_PALETTE.paper,
   muted: QUEST_PALETTE.muted,
   gold: QUEST_PALETTE.gold,
+  sea: QUEST_PALETTE.sea,
   red: QUEST_PALETTE.red,
   green: QUEST_PALETTE.green
 } as const
@@ -641,7 +689,7 @@ const phaseColor = computed(() =>
       ? P.green
       : props.model.phase === 'idle'
         ? P.muted
-        : P.gold
+        : P.sea
 )
 
 function pipTitle(job: JobView): string {
@@ -678,7 +726,8 @@ function lastDeliveredAt(c: CrewView): number | undefined {
 
 function poseOf(c: CrewView): Pose {
   if (c.mood === 'alert') return 'facepalm'
-  if (c.mood === 'work') return 'write'
+  if (c.mood === 'work')
+    return c.status.kind === 'tool' ? workPose(toolKind(c.status.tool)) : 'write'
   if (c.mood === 'wait') return 'chat'
   const done = lastDeliveredAt(c)
   const now = Date.now()
@@ -701,8 +750,21 @@ function sayOf(c: CrewView): string {
 }
 
 const crewGridRef = ref<HTMLElement | null>(null)
-const selectedIndex = (): number => props.model.crew.findIndex((c) => c.id === props.selected)
-const crewRow = useRowInsert(crewGridRef, () => props.model.crew.length, selectedIndex)
+/** 网格第 0 张是制作人，队员从 1 起 */
+const selectedIndex = (): number => {
+  const index = props.model.crew.findIndex((c) => c.id === props.selected)
+  return index < 0 ? -1 : index + 1
+}
+const crewRow = useRowInsert(crewGridRef, () => props.model.crew.length + 1, selectedIndex)
+/** 办公室里制作人用的发型（`OfficeSim.sync` 里 spawn 的那个） */
+const PRODUCER_STYLE = 6
+const producerSay = computed(() => {
+  const p = props.producer
+  if (p.awaiting) return t('assistant.teamBoard.ui.producerAwaiting', { name: p.awaiting })
+  return p.mood === 'work'
+    ? t('assistant.teamBoard.ui.producerWorking')
+    : t('assistant.teamBoard.statusLine.idle')
+})
 const selectedCrew = computed(() => props.model.crew.find((c) => c.id === props.selected) ?? null)
 
 const steps = computed(() =>
@@ -873,7 +935,7 @@ function entryText(entry: LogEntry): string {
 /*
  * 像素界面的几条规矩：
  *   - 边框是「缺角」的：四条 box-shadow 拼出来，角上留空，像老游戏的对话框
- *   - 立体感靠内侧一亮一暗两道，不用渐变和模糊阴影
+ *   - 面板和灯带用分明的色块和高光，不用模糊阴影
  *   - 动画按格走（steps），不做缓动
  */
 .quest {
@@ -881,9 +943,7 @@ function entryText(entry: LogEntry): string {
   display: flex;
   flex-direction: column;
   padding: 16px 16px 20px;
-  background:
-    linear-gradient(var(--q-ink-soft) 0 0) top / 100% 3px no-repeat,
-    var(--q-bg);
+  background: var(--q-bg);
   color: var(--q-paper);
   font-size: 13px;
   line-height: 1.55;
@@ -897,8 +957,8 @@ function entryText(entry: LogEntry): string {
     0 3px 0 0 var(--f),
     -3px 0 0 0 var(--f),
     3px 0 0 0 var(--f),
-    inset 3px 3px 0 0 rgba(255, 236, 200, 0.06),
-    inset -3px -3px 0 0 rgba(0, 0, 0, 0.28);
+    inset 0 2px 0 var(--q-stripe),
+    inset 0 -3px 0 var(--q-shade);
 }
 
 button.q-frame {
@@ -914,6 +974,13 @@ button.q-frame {
   align-items: center;
   gap: 8px;
   margin: 26px 0 14px;
+  &::after {
+    content: '';
+    height: calc(var(--space-1) / 2);
+    flex: 1;
+    margin-left: var(--space-1);
+    background: var(--q-rule);
+  }
 }
 
 .q-hint {
@@ -986,6 +1053,7 @@ button.q-frame {
 
 .q-banner {
   --f: var(--q-banner-edge);
+  --signal: var(--q-sea);
   position: relative;
   display: flex;
   align-items: center;
@@ -993,14 +1061,21 @@ button.q-frame {
   margin: 3px;
   padding: 14px 16px;
   background:
-    repeating-linear-gradient(90deg, transparent 0 22px, var(--q-stripe) 22px 24px), var(--q-banner);
+    linear-gradient(var(--signal) 0 0) left / var(--space-1) 100% no-repeat,
+    var(--q-banner);
 
   &.is-alert {
     --f: var(--q-red-edge);
+    --signal: var(--q-red);
   }
 
   &.is-done {
     --f: var(--q-green-edge);
+    --signal: var(--q-green);
+  }
+
+  &.is-idle {
+    --signal: var(--q-muted);
   }
 }
 
@@ -1019,7 +1094,8 @@ button.q-frame {
     flex-basis: 100%;
   }
 
-  .banner-side {
+  .q-banner .banner-side {
+    max-width: 100%;
     flex: 1;
     flex-direction: row;
     align-items: center;
@@ -1030,6 +1106,9 @@ button.q-frame {
 .banner-kicker {
   display: flex;
   align-items: center;
+  color: var(--q-gold);
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-sm);
   gap: 6px;
   margin-bottom: 4px;
 }
@@ -1045,9 +1124,9 @@ button.q-frame {
 }
 
 .banner-latest {
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
   color: var(--q-muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1066,7 +1145,7 @@ button.q-frame {
 .banner-phase {
   display: flex;
   align-items: center;
-  color: var(--q-gold);
+  color: var(--signal);
 
   .is-alert & {
     color: var(--q-red);
@@ -1107,7 +1186,7 @@ button.q-frame {
   }
 
   &.is-writing {
-    background: var(--q-edge-hi);
+    background: var(--q-sea);
     animation: q-blink 1s steps(1) infinite;
   }
 
@@ -1169,15 +1248,34 @@ button.q-frame {
 }
 
 .crew-card {
+  --stage: var(--q-sea-edge);
+  --surface: var(--q-panel);
   display: flex;
   align-items: flex-end;
   gap: 10px;
   min-width: 0;
   min-height: 124px;
-  padding: 26px 12px 10px 6px;
+  padding: var(--space-7) var(--space-3) var(--space-3);
+  background:
+    linear-gradient(var(--q-stripe) 0 0) bottom / 100% var(--space-4) no-repeat,
+    var(--surface);
 
-  &:hover {
-    background: var(--q-panel-hi);
+  &.is-producer {
+    --surface: var(--q-lead-panel);
+    --f: var(--q-lead-edge);
+    --stage: var(--q-brass);
+    .card-name {
+      color: var(--q-gold);
+    }
+  }
+
+  &:is(button):hover {
+    --surface: var(--q-panel-hi);
+    --f: var(--q-edge-hi);
+  }
+
+  &:is(button):active {
+    transform: translateY(calc(var(--space-1) / 2));
   }
 
   &:focus-visible {
@@ -1185,16 +1283,21 @@ button.q-frame {
     outline-offset: 5px;
   }
 
-  &.is-selected {
+  &.is-selected,
+  &.is-selected:hover {
     --f: var(--q-gold);
-    background: var(--q-panel-hi);
+    --surface: var(--q-panel-hi);
+    --stage: var(--q-gold);
   }
 
-  &.is-alert {
+  &.is-alert,
+  &.is-alert:hover {
     --f: var(--q-red-edge);
+    --stage: var(--q-red);
   }
 
-  &.is-alert.is-selected {
+  &.is-alert.is-selected,
+  &.is-alert.is-selected:hover {
     --f: var(--q-red);
   }
 }
@@ -1208,15 +1311,19 @@ button.q-frame {
 }
 
 .card-floor {
-  width: 40px;
-  height: 3px;
-  margin-top: -3px;
-  background: var(--q-shade);
+  width: var(--space-9);
+  height: var(--space-1);
+  margin-top: calc(-1 * var(--space-1));
+  background: var(--q-ink);
+  box-shadow:
+    0 var(--space-1) 0 var(--stage),
+    var(--space-1) 0 0 var(--q-ink),
+    calc(-1 * var(--space-1)) 0 0 var(--q-ink);
 }
 
 .card-fx {
   position: absolute;
-  top: -4px;
+  top: calc(-1 * var(--space-5));
   left: 50%;
   transform: translateX(-50%);
   color: var(--q-paper);
@@ -1258,6 +1365,7 @@ button.q-frame {
   flex-direction: column;
   flex: 1;
   min-width: 0;
+  padding-bottom: var(--space-2);
 }
 
 /* 头顶的对话气泡：缺角的白底 + 左下一个方尾巴 */
@@ -1314,6 +1422,25 @@ button.q-frame {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  .card-swatch {
+    margin-right: 0;
+  }
+}
+
+/* 等待时的三个点放在皇冠右侧。 */
+.is-producer .card-fx {
+  top: 0;
+  left: 100%;
+  transform: translateY(-100%);
+}
+
+.card-model {
+  margin-top: calc(var(--space-1) / 2);
+  overflow: hidden;
+  color: var(--q-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .card-name {
@@ -1620,7 +1747,7 @@ button.q-frame {
 
   &.is-empty {
     --f: var(--q-rule);
-    background: transparent;
+    background: var(--q-ink-soft);
     box-shadow:
       0 -3px 0 0 var(--f),
       0 3px 0 0 var(--f),
@@ -1716,13 +1843,13 @@ button.q-frame {
   position: relative;
   height: 6px;
   overflow: hidden;
-  background: var(--q-ink-soft);
+  background: var(--q-sea-deep);
 
   i {
     position: absolute;
     inset: 0 auto 0 0;
     width: 30%;
-    background: repeating-linear-gradient(90deg, var(--q-edge-hi) 0 6px, transparent 6px 8px);
+    background: repeating-linear-gradient(90deg, var(--q-sea) 0 6px, transparent 6px 8px);
     animation: q-crawl 1.8s steps(9) infinite;
   }
 }
@@ -2132,7 +2259,7 @@ button.q-frame {
 }
 
 .log-md {
-  /* 深木底上的浅色字：正文渲染器读的主题色就地换成委托板的那几个 */
+  /* 正文渲染器读的主题色就地换成委托板的那几个 */
   --color-text-primary: var(--q-paper);
   --color-text-secondary: var(--q-muted);
   --color-text-muted: var(--q-dim);

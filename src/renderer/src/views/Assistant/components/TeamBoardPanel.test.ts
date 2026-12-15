@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 
 import TeamBoardPanel from './TeamBoardPanel.vue'
+import TeamOffice from './teamOffice/TeamOffice.vue'
+import { PRODUCER_ID } from './teamOffice/officeSim'
+import CrewPortrait from './teamQuest/CrewPortrait.vue'
 import type { TeamModelCandidate, TeamStateView, TeamUsage } from '@core/shared/agentTeam'
 
 const now = Date.now()
@@ -97,7 +100,7 @@ describe('TeamBoardPanel 摘要行', () => {
   it('输入框上方一行：几个人、到哪一步、交回几份；点它要求在右侧面板打开', async () => {
     const wrapper = mount(TeamBoardPanel, { props: { team, running: true } })
     const head = wrapper.find('.team-board-head')
-    expect(head.text()).toContain('2 人')
+    expect(head.text()).toContain('3 人')
     expect(head.text()).toContain('1 项受阻')
     expect(head.text()).toContain('交回 1/2')
     expect(wrapper.find('.team-board-body').exists()).toBe(false)
@@ -225,7 +228,7 @@ describe('像素画风：委托板', () => {
 
   it('角色卡：气泡说此刻在干嘛；交过活的说交了什么、右上角记几份', () => {
     const wrapper = docked({ running: true })
-    const cards = wrapper.findAll('.crew-card')
+    const cards = wrapper.findAll('button.crew-card')
     expect(cards).toHaveLength(2)
     // 资产统计员名下有受阻项：要人看一眼
     expect(cards[0]!.classes()).toContain('is-alert')
@@ -236,7 +239,7 @@ describe('像素画风：委托板', () => {
 
   it('点角色卡：详情插在这一行下面——手上的活、往来（群发的合成一条）、名下受阻的能重开', async () => {
     const wrapper = docked({ running: true })
-    await wrapper.findAll('.crew-card')[0]!.trigger('click')
+    await wrapper.findAll('button.crew-card')[0]!.trigger('click')
     const detail = wrapper.find('.crew-detail')
     expect(detail.exists()).toBe(true)
     expect(detail.find('.detail-job').text()).toBe('统计全部资产')
@@ -245,7 +248,7 @@ describe('像素画风：委托板', () => {
     expect(thread.some((line) => line.includes('Assertion failed'))).toBe(true)
     await detail.find('.mini-task .q-btn').trigger('click')
     expect(wrapper.emitted('reopen')).toEqual([['t2']])
-    await wrapper.findAll('.crew-card')[0]!.trigger('click')
+    await wrapper.findAll('button.crew-card')[0]!.trigger('click')
     expect(wrapper.find('.crew-detail').exists()).toBe(false)
   })
 
@@ -287,6 +290,85 @@ describe('像素画风：委托板', () => {
     const wrapper = docked({ team: empty, running: true })
     expect(wrapper.text()).toContain('制作人还没有招人')
     expect(wrapper.text()).toContain('制作人正在安排活')
+    expect(wrapper.get('.crew-card.is-producer').find('.card-model').exists()).toBe(false)
+  })
+
+  it('制作人排在队员最前：模型跟着对话走，此刻在干嘛；没有详情可展开', async () => {
+    const wrapper = docked({
+      running: true,
+      producerModel: { providerId: 'ds', modelId: 'deepseek-v4-1-flash' }
+    })
+    const card = wrapper.find('.crew-card.is-producer')
+    expect(card.element.tagName).toBe('DIV')
+    expect(card.find('.card-name').text()).toBe('制作人')
+    expect(card.find('.card-model').text()).toBe('deepseek-v4-1-flash')
+    expect(card.find('.bubble').text()).toBe('正在干活')
+    await card.trigger('click')
+    expect(wrapper.find('.crew-detail').exists()).toBe(false)
+  })
+
+  it('切换对话模型时，办公室和角色卡同步换肤，未知模型回到默认造型', async () => {
+    const gpt = { providerId: 'relay', modelId: 'gpt-6.3-astra' }
+    const wrapper = mount(TeamBoardPanel, {
+      props: {
+        team,
+        docked: true,
+        producerModel: gpt,
+        modelChoices: [
+          { ...gpt, key: 'relay/gpt-6.3-astra', name: '主力', providerName: 'Relay', vision: false }
+        ]
+      },
+      global: { stubs: { MarkdownRenderer: stubs.MarkdownRenderer } }
+    })
+    const sim = wrapper.getComponent(TeamOffice).vm.sim
+    const boss = sim.actors.get(PRODUCER_ID)!
+    const portrait = wrapper.get('.crew-card.is-producer').getComponent(CrewPortrait)
+    expect(boss.look).toBe('gpt')
+    expect(portrait.props()).toMatchObject({ producer: true, look: 'gpt' })
+    expect(wrapper.get('.is-producer .card-model').text()).toBe('主力')
+
+    for (const [modelId, look] of [
+      ['deepseek-1214', 'deepseek'],
+      ['unknown', undefined]
+    ] as const) {
+      await wrapper.setProps({ producerModel: { providerId: 'relay', modelId } })
+      expect(sim.actors.get(PRODUCER_ID)).toBe(boss)
+      expect(boss.look).toBe(look)
+      expect(portrait.props('look')).toBe(look)
+      expect(portrait.props('producer')).toBe(true)
+    }
+    wrapper.unmount()
+  })
+
+  it('角色卡根据当前工具切换动作，受阻时优先表现受阻', async () => {
+    const wrapper = docked({ team: { ...team, board: [] }, running: true })
+    const portrait = wrapper.get('button.crew-card').getComponent(CrewPortrait)
+    for (const [tool, pose] of [
+      ['blueprint_get_graph', 'read'],
+      ['blueprint_apply_graph', 'type'],
+      ['material_apply_graph', 'type'],
+      ['ue_playtest', 'play'],
+      ['blueprint_compile', 'lean'],
+      ['ue_screenshot', 'look'],
+      ['team_send', 'chat']
+    ] as const) {
+      await wrapper.setProps({
+        activity: [{ member: '资产统计员', text: `调用 ${tool} /Game/BP_Hero`, at: now }]
+      })
+      expect(portrait.props('pose'), tool).toBe(pose)
+    }
+    await wrapper.setProps({ team })
+    expect(portrait.props('pose')).toBe('facepalm')
+    wrapper.unmount()
+  })
+
+  it('制作人卡在等某个队员交活：气泡说等谁', () => {
+    const waiting = {
+      ...team,
+      live: { running: [], waiting: [], awaited: ['配置统计员'], assignments: [], recent: [] }
+    }
+    const wrapper = docked({ team: waiting })
+    expect(wrapper.find('.crew-card.is-producer .bubble').text()).toBe('等配置统计员交活')
   })
 })
 
@@ -335,7 +417,7 @@ describe('队员的模型（打开角色详情后出现）', () => {
   async function open(name: string, props: Record<string, unknown>): Promise<VueWrapper> {
     const wrapper = docked({ team: withModels, ...props })
     await wrapper
-      .findAll('.crew-card')
+      .findAll('button.crew-card')
       .find((card) => card.text().includes(name))!
       .trigger('click')
     return wrapper
@@ -400,7 +482,7 @@ describe('辞退队员', () => {
   }
   async function openCard(wrapper: VueWrapper, name: string): Promise<void> {
     await wrapper
-      .findAll('.crew-card')
+      .findAll('button.crew-card')
       .find((card) => card.text().includes(name))!
       .trigger('click')
   }

@@ -2,8 +2,7 @@
  * 办公室的画法。模拟在 OfficeSim，几何用 V2_PROFILE。
  *
  * 分工：
- *   - 静态家具（吧台、盆栽、书架、沙发、窗框、软木板、挂钟、饮水机、吊兰）是像素图素材，
- *     见 spritesV2.ts。素材里留了洞的地方（窗玻璃）由这里先画动态内容再盖上素材。
+ *   - 静态家具是像素图素材，见 spritesV2.ts。钢窗和窗外的海湾见 harbor.ts。
  *   - 跟着数据动的东西都在这里画：人、工位（桌椅显示器要和 Q 版人的比例对上）、
  *     屏幕内容、便利贴、霓虹招牌、光影、粒子、猫。
  *
@@ -15,7 +14,10 @@ import type { TaskStatus } from '@core/shared/agentTeam'
 import type { ModelLook } from '../modelLook'
 import type { Actor, BubbleIcon, DeskSlot, OfficeSim, Particle, Pose } from '../officeSim'
 import { C, FONT, HAIRS, PRODUCER_SHIRT, SHIRTS } from './artV2'
+import { bayWindow, drawBay } from './harbor'
+import { arms } from './handsV2'
 import { girl, LOOKS } from './looksV2'
+import { foot, spritePose, type SpritePose } from './motionV2'
 import type { SpriteSet } from './spritesV2'
 
 type Ctx = CanvasRenderingContext2D
@@ -122,16 +124,12 @@ export function drawOfficeV2(ctx: Ctx, sim: OfficeSim, state: DrawStateV2): void
   const light = lightOf(state.now)
   const S = state.sprites
 
-  wall(ctx, sim)
-  const walls = wallPlan(sim, S)
-  for (let i = 0; i < L.windows.length; i++) windowWithSky(ctx, sim, S, L.windows[i]!, i, light)
-  if (walls.neon !== null) neonSign(ctx, sim, walls.neon, light)
-  if (walls.poster !== null) blueprintPoster(ctx, walls.poster)
+  wall(ctx, sim, light)
+  studioFront(ctx, sim, S, light)
   corkBoard(ctx, sim, S, state.board)
-  clock(ctx, S, L.boardX + Math.floor(L.boardW / 2) - 6, 6, state.now)
+  clock(ctx, S, L.boardX + Math.floor(L.boardW / 2) - 6, 8, state.now)
   floor(ctx, sim)
   if (!light.night) for (const x of L.windows) sunPatch(ctx, sim, x, light)
-  hangingPlants(ctx, sim, S, walls.plants)
 
   // 左边：吧台、饮水机、大盆栽；沙发角
   const bar = sprite(ctx, S, 'coffee_bar', L.machineX, L.floorY + 1)
@@ -141,22 +139,27 @@ export function drawOfficeV2(ctx: Ctx, sim: OfficeSim, state: DrawStateV2): void
   if (L.sofaX !== null) lounge(ctx, sim, S, L.sofaX, light)
 
   const actors = [...sim.actors.values()]
+  for (const desk of L.desks.values()) {
+    glaze(ctx, C.shadow, 0.38, desk.x, L.floorY, desk.width, 3)
+    glaze(ctx, C.shadow, 0.22, desk.x + 3, L.floorY + 3, desk.width - 6, 1)
+    pool(ctx, C.screenGlow, desk.monitorX + 9, L.floorY - 18, 18, 12, 0.04)
+  }
   for (const [id, desk] of L.desks) chairBack(ctx, sim, desk, sim.actors.get(id))
-  for (const actor of actors) if (actor.seated) person(ctx, sim, actor, light)
+  // 扶桌的手压在桌面上，和身子共用同一帧，包括眨眼和每次按键。
+  const seated = actors.filter((a) => a.seated).map((a) => person(ctx, sim, a))
   for (const [id, desk] of L.desks)
     deskAndScreen(ctx, sim, desk, sim.actors.get(id), light, state.tools.get(id) ?? '')
-  for (const actor of actors) if (actor.seated) arms(ctx, sim, actor)
+  for (const body of seated) arms(body)
 
   state.cat.step(sim)
   state.cat.draw(ctx, sim)
 
   const standing = actors.filter((a) => !a.seated).sort((a, b) => a.x - b.x)
   for (const actor of standing) {
-    person(ctx, sim, actor, light)
-    arms(ctx, sim, actor)
+    arms(person(ctx, sim, actor))
   }
 
-  if (light.night) nightLighting(ctx, sim, light)
+  if (light.night) nightLighting(ctx, sim)
   else if (light.dusk) glaze(ctx, C.skyDusk, 0.08, 0, 0, L.width, L.height)
 
   for (const p of sim.particles) particle(ctx, p, sim.time)
@@ -170,40 +173,98 @@ export function drawOfficeV2(ctx: Ctx, sim: OfficeSim, state: DrawStateV2): void
 
 // ── 墙和地板 ──────────────────────────────────────────────────────────────
 
-function wall(ctx: Ctx, sim: OfficeSim): void {
+function wall(ctx: Ctx, sim: OfficeSim, light: Light): void {
   const L = sim.layout
-  const top = 6
-  rect(ctx, C.wall, 0, 0, L.width, L.wallY)
-  // 墙纸：竖条 + 小菱形暗纹
-  for (let x = 0; x < L.width; x += 8) rect(ctx, C.wallLight, x, top, 1, L.wallY - top)
-  for (let y = top + 5; y < L.wallY - 18; y += 10) {
-    for (let x = 4 + ((y / 10) % 2) * 4; x < L.width; x += 8) {
-      rect(ctx, C.wallMotif, x, y, 1, 1)
-      rect(ctx, C.wallMotif, x - 1, y + 1, 3, 1)
-      rect(ctx, C.wallMotif, x, y + 2, 1, 1)
+  const { left, width } = bayWindow(L)
+  const sill = L.wallY - 18
+  rect(ctx, C.wallDark, 0, 0, L.width, L.wallY)
+  // 两侧露出的旧砖墙。咖啡架和软木板各占一面。
+  for (const start of [0, left + width]) {
+    for (let y = 4; y < sill; y += 5) {
+      for (let x = start - (y % 2) * 6; x < start + 58; x += 12) {
+        const v = hash(x + y * 83)
+        rect(ctx, v < 0.3 ? C.wallMotif : v < 0.85 ? C.wall : C.wallLight, x, y, 11, 4)
+        rect(ctx, C.wallLight, x, y, 8, 1)
+      }
     }
   }
-  // 顶上的木线脚
-  rect(ctx, C.woodDeep, 0, 0, L.width, 2)
-  rect(ctx, C.wood, 0, 2, L.width, 2)
-  rect(ctx, C.woodHi, 0, 2, L.width, 1)
-  rect(ctx, C.woodDark, 0, 4, L.width, 1)
-  rect(ctx, C.wallDark, 0, 5, L.width, 1)
-  // 护墙板
-  const wainTop = L.wallY - 18
-  rect(ctx, C.woodDark, 0, wainTop, L.width, 18)
-  rect(ctx, C.woodHi, 0, wainTop, L.width, 1)
-  rect(ctx, C.wood, 0, wainTop + 1, L.width, 2)
-  rect(ctx, C.woodDeep, 0, wainTop + 3, L.width, 1)
-  for (let x = 2; x < L.width - 10; x += 16) {
-    rect(ctx, C.wood, x, wainTop + 6, 12, 9)
-    rect(ctx, C.woodDeep, x, wainTop + 6, 12, 1)
-    rect(ctx, C.woodDeep, x, wainTop + 6, 1, 9)
-    rect(ctx, C.woodLight, x + 11, wainTop + 7, 1, 8)
-    rect(ctx, C.woodLight, x + 1, wainTop + 14, 11, 1)
+  drawBay(ctx, L, light.night ? 'night' : light.dusk ? 'dusk' : 'day', sim.reduced ? 0 : sim.time)
+
+  // 深色护墙板压低人物背后的对比度，窗台留一线暖光。
+  rect(ctx, C.steel, 0, sill, L.width, 18)
+  for (let x = 3; x < L.width; x += 10) {
+    rect(ctx, C.steelMid, x, sill + 4, 1, 12)
+    rect(ctx, C.steelDark, x + 1, sill + 4, 1, 12)
   }
-  // 踢脚线
-  rect(ctx, C.woodDeep, 0, L.wallY - 2, L.width, 2)
+  rect(ctx, C.steelDark, 0, sill - 1, L.width, 5)
+  rect(ctx, C.woodLight, 0, sill, L.width, 1)
+  rect(ctx, C.woodDark, 0, sill + 1, L.width, 2)
+  rect(ctx, light.night ? C.tealLight : C.woodHi, left, sill, width, 1)
+  rect(ctx, C.steelDark, 0, L.wallY - 2, L.width, 2)
+
+  // 天花板的工字梁和轨道灯
+  rect(ctx, C.steelDark, 0, 0, L.width, 8)
+  rect(ctx, C.steelMid, 0, 2, L.width, 4)
+  rect(ctx, C.steelLight, 0, 2, L.width, 1)
+  for (let x = 6; x < L.width - 10; x += 25) {
+    rect(ctx, C.steel, x, 2, 4, 5)
+    rect(ctx, C.steelLight, x + 1, 4, 1, 1)
+  }
+  glaze(ctx, C.steelDark, 0.32, 0, 8, L.width, 3)
+  glaze(ctx, C.steelDark, 0.15, 0, 11, L.width, 3)
+}
+
+function pendant(ctx: Ctx, x: number, y: number, light: Light): void {
+  rect(ctx, C.steelDark, x, 6, 1, y - 6)
+  rect(ctx, C.steelDark, x - 2, y - 3, 5, 4)
+  rect(ctx, C.brass, x - 1, y - 2, 3, 2)
+  for (let i = 0; i < 5; i++) {
+    rect(ctx, C.steelDark, x - 3 - i, y + i, 7 + 2 * i, 1)
+    rect(ctx, C.steelMid, x - 2 - i, y + i, 4 + i, 1)
+    rect(ctx, C.steelLight, x - 1 - i, y + i, 2, 1)
+  }
+  rect(ctx, C.lamp, x - 7, y + 5, 15, 1)
+  rect(ctx, C.lampCore, x - 4, y + 5, 9, 2)
+  rect(ctx, C.lampCore, x - 1, y + 7, 3, 1)
+  pool(ctx, C.lamp, x, y + 8, 17, 12, light.night ? 0.16 : 0.08)
+}
+
+/** 灯串悬在招牌两边，只占窗框上沿，不遮日月和远景。 */
+function fairyLights(ctx: Ctx, left: number, right: number, night: boolean): void {
+  const span = right - left
+  const count = Math.floor(span / 12)
+  for (let i = 0; i <= span; i++) {
+    const k = i / span
+    const y = 7 + Math.round(28 * k * (1 - k))
+    const x = left + i
+    rect(ctx, C.steel, x, y, 1, 1)
+    if (i === Math.round(((Math.floor(k * count) + 0.5) * span) / count)) {
+      rect(ctx, C.steelDark, x, y + 1, 1, 2)
+      rect(ctx, C.lamp, x - 1, y + 3, 3, 2)
+      rect(ctx, C.lampCore, x, y + 3, 1, 3)
+      pool(ctx, C.lamp, x, y + 4, 5, 5, night ? 0.15 : 0.07)
+    }
+  }
+}
+
+/** 咖啡角的层板，书背和陶瓷杯下面藏了一排灯。 */
+function coffeeShelf(ctx: Ctx): void {
+  rect(ctx, C.woodDeep, 2, 41, 47, 5)
+  rect(ctx, C.woodLight, 2, 41, 47, 1)
+  rect(ctx, C.lampCore, 5, 45, 41, 1)
+  pool(ctx, C.lamp, 24, 49, 25, 13, 0.09)
+  const books = [C.teal, C.codeC, C.terra, C.cream, C.brass, C.rose]
+  books.forEach((color, i) => {
+    const h = 6 + ((i * 7) % 5)
+    rect(ctx, color, 6 + i * 3, 41 - h, 2, h)
+    rect(ctx, C.cream, 6 + i * 3, 39, 2, 1)
+  })
+  for (const x of [28, 36]) {
+    rect(ctx, C.creamMid, x + 3, 37, 3, 3)
+    rect(ctx, C.woodDeep, x + 4, 38, 1, 1)
+    rect(ctx, C.cream, x, 36, 4, 5)
+    rect(ctx, C.teal, x, 38, 4, 1)
+  }
 }
 
 function floor(ctx: Ctx, sim: OfficeSim): void {
@@ -243,149 +304,70 @@ function sunPatch(ctx: Ctx, sim: OfficeSim, x: number, light: Light): void {
   ctx.globalAlpha = 1
 }
 
-function windowWithSky(
-  ctx: Ctx,
-  sim: OfficeSim,
-  S: SpriteSet,
-  x: number,
-  index: number,
-  light: Light
-): void {
-  const s = S.window
-  if (!s) return
-  const y = 14
-  const t = sim.time
-  // 先画天，再盖窗框（窗玻璃在素材里是洞）
-  for (const hole of s.holes) {
-    const hx = x + hole.x
-    const hy = y + hole.y
-    const { w, h } = hole
-    if (light.night) {
-      rect(ctx, C.skyNight, hx, hy, w, h)
-      rect(ctx, C.skyNightLight, hx, hy + h - 3, w, 3)
-      for (let i = 0; i < 3; i++) {
-        const sx = hx + Math.floor(hash(index * 31 + hole.x * 7 + i) * w)
-        const sy = hy + Math.floor(hash(index * 17 + hole.y * 5 + i) * (h - 3))
-        if (Math.sin(t * 1.4 + i * 2.3 + hole.x) > -0.2) rect(ctx, C.star, sx, sy, 1, 1)
-      }
-    } else {
-      rect(ctx, light.dusk ? C.skyDuskHigh : C.skyDay, hx, hy, w, h)
-      rect(
-        ctx,
-        light.dusk ? C.skyDusk : C.skyDayLight,
-        hx,
-        hy + Math.floor(h / 2),
-        w,
-        Math.ceil(h / 2)
-      )
-      const drift = (t * 1.2 + index * 37 + hole.x * 3) % (w + 12)
-      const cx = hx + Math.round(drift) - 8
-      const left = Math.max(hx, cx)
-      const right = Math.min(hx + w, cx + 7)
-      rect(ctx, C.cloud, left, hy + 3, right - left, 1)
-      const left2 = Math.max(hx, cx + 2)
-      const right2 = Math.min(hx + w, cx + 5)
-      rect(ctx, C.cloud, left2, hy + 2, right2 - left2, 1)
-    }
-    // 远处的城市
-    for (let i = 0; i < w; i += 3) {
-      const bh = 2 + Math.floor(hash(index * 13 + hole.x + i) * 5)
-      if (hole.y + h < s.h * 0.55) continue
-      rect(ctx, light.night ? C.cityNight : C.city, hx + i, hy + h - bh, 3, bh)
-      if (light.night && hash(i + index * 7) > 0.5)
-        rect(ctx, C.cityLight, hx + i + 1, hy + h - bh + 1, 1, 1)
-    }
-  }
-  // 太阳 / 月亮挂在第一扇窗的左上格
-  const first = s.holes[0]
-  if (index === 0 && first) {
-    if (light.night) {
-      rect(ctx, C.star, x + first.x + 2, y + first.y + 2, 3, 3)
-      rect(ctx, C.skyNight, x + first.x + 3, y + first.y + 2, 2, 2)
-    } else {
-      const dip = light.dusk ? 4 : 0
-      rect(ctx, C.sun, x + first.x + 2, y + first.y + 2 + dip, 3, 3)
-    }
-  }
-  ctx.drawImage(s.img, x, y)
-}
-
 const NEON_TEXT = 'UEBOX STUDIO'
 const NEON_W = NEON_TEXT.length * 4 - 1
 const POSTER_W = 22
 
-interface WallPlan {
-  neon: number | null
-  poster: number | null
-  plants: number[]
-}
-
-/**
- * 墙上挂什么、挂哪：窗户位置由布局定，其余的找空墙。
- * 招牌尽量挂在工位区正中，蓝图画挂在大盆栽上方，吊兰塞进剩下的空当，最多三盆。
- */
-function wallPlan(sim: OfficeSim, S: SpriteSet): WallPlan {
+/** 两根吊杆悬挂的双拼招牌。小窗压到一倍点阵，始终给天空留出空间。 */
+function studioFront(ctx: Ctx, sim: OfficeSim, S: SpriteSet, light: Light): void {
   const L = sim.layout
-  const taken: [number, number][] = L.windows.map((x) => [x - 3, x + 30])
-  taken.push([L.boardX - 4, L.width])
-  const free = (from: number, to: number): boolean =>
-    from >= 2 && taken.every(([a, b]) => to <= a || from >= b)
-  const take = (from: number, to: number): void => void taken.push([from, to])
-
-  let poster: number | null = L.plantX + 2
-  if (free(poster - 2, poster + POSTER_W + 2)) take(poster - 2, poster + POSTER_W + 2)
-  else poster = null
-
-  let neon: number | null = null
-  const desks = [...L.desks.values()]
-  if (desks.length) {
-    const mid = Math.round((desks[0]!.x + desks.at(-1)!.x + desks.at(-1)!.width) / 2)
-    // 从正中往两边找，第一个放得下的位置
-    for (let d = 0; d < L.width; d += 4) {
-      for (const x of [mid - Math.round(NEON_W / 2) - d, mid - Math.round(NEON_W / 2) + d]) {
-        if (neon === null && free(x - 6, x + NEON_W + 6)) neon = x
-      }
-      if (neon !== null) break
-    }
-    if (neon !== null) take(neon - 6, neon + NEON_W + 6)
+  const { left, width } = bayWindow(L)
+  const center = left + Math.floor(width / 2)
+  const scale = width >= 192 ? 2 : 1
+  const w = (NEON_W + 1) * scale - 1
+  const h = scale * 5
+  const x = center - Math.floor(w / 2)
+  const y = 14
+  for (const sx of [x, x + w - 2]) {
+    rect(ctx, C.steelDark, sx, 4, 2, y - 4)
+    rect(ctx, C.brass, sx, 9, 1, 2)
   }
-
-  const plants: number[] = []
-  const pw = S.hanging_plant?.w ?? 19
-  for (let x = 4; x < L.boardX && plants.length < 3; x += 6) {
-    if (free(x - 4, x + pw + 4)) {
-      plants.push(x)
-      take(x - 18, x + pw + 18)
-    }
-  }
-  return { neon, poster, plants }
-}
-
-function neonSign(ctx: Ctx, sim: OfficeSim, x: number, light: Light): void {
-  const text = NEON_TEXT
-  const w = NEON_W
-  const y = 12
-  // 偶尔闪一下，像真霓虹
-  const flicker = Math.sin(sim.time * 37) > 0.97 && Math.sin(sim.time * 3.1) > 0.6
-  const on = !flicker
-  rect(ctx, C.woodDeep, x - 3, y - 3, w + 6, 11)
-  rect(ctx, C.lineGreen, x - 2, y - 2, w + 4, 9)
-  if (on) pool(ctx, C.neon, x + w / 2, y + 2, w / 2 + 8, 9, light.night ? 0.1 : 0.05)
-  let cx = x
-  for (const ch of text) {
-    const rows = FONT[ch] ?? FONT[' ']!
+  rect(ctx, C.steelDark, x - 4, y - 4, w + 8, h + 10)
+  rect(ctx, C.steelDark, x - 6, y - 2, w + 12, h + 6)
+  rect(ctx, C.steelLight, x - 4, y - 4, w + 8, 1)
+  rect(ctx, C.steel, x - 4, y - 2, w + 8, h + 4)
+  rect(ctx, C.steelMid, x - 4, y + h + 4, w + 8, 1)
+  pool(ctx, C.neon, x + w / 4, y + h / 2, w / 3, h, 0.07)
+  pool(ctx, C.teal, x + (w * 3) / 4, y + h / 2, w / 3, h, 0.09)
+  for (let i = 0; i < NEON_TEXT.length; i++) {
+    const rows = FONT[NEON_TEXT[i]!] ?? FONT[' ']!
     rows.forEach((bits, row) => {
       for (let col = 0; col < 3; col++) {
         if (!(bits & (4 >> col))) continue
-        rect(ctx, on ? C.neonGlow : C.neonDim, cx + col, y + row, 1, 1)
-        if (on && row === 4) rect(ctx, C.neon, cx + col, y + 5, 1, 1)
+        const px = x + (i * 4 + col) * scale
+        const py = y + row * scale
+        rect(ctx, i < 5 ? C.neon : C.teal, px, py + 1, scale, scale)
+        rect(ctx, i < 5 ? C.neonGlow : C.screenGlow, px, py, scale, scale)
       }
     })
-    cx += 4
   }
-  // 两根挂绳
-  rect(ctx, C.woodDeep, x, 5, 1, y - 8)
-  rect(ctx, C.woodDeep, x + w - 1, 5, 1, y - 8)
+  // 两端的绿植框住景色，灯不和招牌或绿植挤在一起
+  hangingPlants(ctx, sim, S, [30, L.width - 19])
+  blueprintPoster(ctx, 5)
+  coffeeShelf(ctx)
+  if (width > 130) {
+    // 窗台上的陶盆和几片垂下来的叶子
+    const sill = L.wallY - 18
+    for (const pot of [left + 24, left + width - 15]) {
+      rect(ctx, C.terraDark, pot, sill - 5, 9, 5)
+      rect(ctx, C.terra, pot + 1, sill - 4, 5, 4)
+      rect(ctx, C.woodHi, pot - 1, sill - 6, 11, 2)
+      for (let i = 0; i < 10; i++) {
+        const lx = pot - 3 + i * 2
+        const ly = sill - 6 - Math.floor(hash(i + pot) * 4) + (i > 6 ? i - 6 : 0)
+        rect(ctx, C.leafDeep, lx, ly, 3, 4)
+        rect(ctx, i % 2 ? C.leaf : C.leafLight, lx, ly, 2, 2)
+      }
+    }
+  }
+  if (width > w + 75) {
+    pendant(ctx, left + 12, 17, light)
+    pendant(ctx, left + width - 12, 21, light)
+  }
+  if (width > w + 120) {
+    fairyLights(ctx, left + 12, x - 2, light.night)
+    fairyLights(ctx, x + w + 2, left + width - 12, light.night)
+  }
 }
 
 function corkBoard(ctx: Ctx, sim: OfficeSim, S: SpriteSet, tasks: TaskStatus[]): void {
@@ -562,16 +544,10 @@ function deskAndScreen(
   rect(ctx, C.woodHi, x, top, w, 1)
   rect(ctx, C.wood, x, top + 1, w, 1)
   rect(ctx, C.woodDark, x, top + 2, w, 1)
-  // 右边一组抽屉，左边留出放腿的地方
+  // 右边放主机，左边留出放腿的地方
   const dw = Math.min(11, w - 10)
   const dx = x + w - dw
   rect(ctx, C.woodDeep, dx, top + 3, dw, f - top - 2)
-  rect(ctx, C.wood, dx + 1, top + 3, dw - 2, f - top - 3)
-  for (let i = 0; i < 2; i++) {
-    const dy = top + 4 + i * 4
-    rect(ctx, C.woodDark, dx + 1, dy + 3, dw - 2, 1)
-    rect(ctx, C.brass, dx + Math.floor(dw / 2) - 1, dy + 1, 2, 1)
-  }
   rect(ctx, C.woodDeep, x + 1, top + 3, 1, f - top - 2)
   rect(ctx, C.woodDark, x + 2, top + 3, 1, f - top - 3)
   // 键盘
@@ -588,7 +564,19 @@ function deskAndScreen(
   rect(ctx, C.bezel, mx, my, mw, mh)
   rect(ctx, C.bezelLight, mx, my, mw, 1)
   screen(ctx, sim, mx + 1, my + 1, mw - 2, mh - 2, owner, tool)
-  // 屏幕亮着时，往人脸上打一点光
+  // 电源灯、主机和背光键盘
+  const awake = owner?.seated && owner.mode.kind !== 'out'
+  const led = awake ? C.screenGlow : C.brass
+  rect(ctx, led, mx + mw - 3, my + mh, 2, 1)
+  rect(ctx, C.steelDark, dx + 1, top + 3, dw - 2, 7)
+  rect(ctx, C.steelMid, dx + 2, top + 3, dw - 4, 6)
+  rect(ctx, led, dx + 2, top + 4, 1, 4)
+  rect(ctx, C.steelDark, dx + 4, top + 5, dw - 6, 1)
+  rect(ctx, C.steelDark, dx + 4, top + 7, dw - 6, 1)
+  if (awake) {
+    rect(ctx, C.tealLight, x, top - 1, 6, 1)
+    pool(ctx, C.screenGlow, mx + 3, my + 7, 13, 8, 0.04)
+  }
 
   // 桌上的小东西
   if (owner) trinket(ctx, sim, x + w - 4, top - 1, owner, light)
@@ -828,7 +816,7 @@ function nodeGraph(
   })
 }
 
-/** 墙上一幅框起来的蓝图：节点、连线，挂在大盆栽上方 */
+/** 咖啡架上方的蓝图 */
 function blueprintPoster(ctx: Ctx, x: number): void {
   const y = 14
   const w = POSTER_W
@@ -857,7 +845,8 @@ function blueprintPoster(ctx: Ctx, x: number): void {
 // ── 人 ───────────────────────────────────────────────────────────────────
 
 export interface Body {
-  top: number
+  g: SpritePose
+  carrying: Actor['carrying']
   P: (lx: number, ly: number, w: number, h: number, color: string) => void
   shirt: [string, string, string]
   skin: string
@@ -866,10 +855,6 @@ export interface Body {
   /** 手的颜色：肤色，戴手套的是手套色 */
   hand: string
   hair: [string, string]
-  lean: number
-  /** 头相对身子的左右偏移：探身、打瞌睡、摇头 */
-  headDx: number
-  nod: number
 }
 
 const W = 13
@@ -881,76 +866,121 @@ function shirtOf(actor: Actor): [string, string, string] {
   return actor.crew < 0 ? PRODUCER_SHIRT : SHIRTS[actor.crew % SHIRTS.length]!
 }
 
-function bodyOf(ctx: Ctx, sim: OfficeSim, actor: Actor): Body {
-  const f = sim.layout.floorY
-  const hop = actor.hop > 0 ? Math.round(Math.abs(Math.sin(actor.hop * Math.PI * 2.2)) * 4) : 0
-  const walkBob = actor.pose === 'walk' && Math.floor(actor.stride) % 2 === 1 ? 1 : 0
-  // 呼吸：站着的人每两三秒肩膀起伏一格
-  const breathe =
-    !actor.seated && actor.pose === 'stand' && Math.sin(sim.time * 2.4 + actor.style) > 0.7 ? 1 : 0
-  // 欢呼：站着的人跟着挥手的拍子一颠一颠
-  const cheerHop =
-    !actor.seated &&
-    actor.pose === 'cheer' &&
-    Math.floor(sim.time * 5 + actor.style * 1.3) % 2 === 0
-      ? 1
+function bodyTop(sim: OfficeSim, actor: Actor, g: SpritePose): number {
+  const hop =
+    actor.hop > 0 && !sim.reduced
+      ? Math.round(Math.abs(Math.sin(actor.hop * Math.PI * 2.2)) * 4)
       : 0
-  const top = f - (actor.seated ? SIT_H - 1 : STAND_H - 1) - hop - walkBob - cheerHop + breathe
+  return sim.layout.floorY - (actor.seated ? SIT_H - 1 : STAND_H - 1) - hop - g.lift
+}
+
+function bodyOf(ctx: Ctx, sim: OfficeSim, actor: Actor): Body {
+  const g = spritePose(actor, sim.reduced ? 1 : sim.time, !sim.reduced && sim.blinking(actor))
+  const top = bodyTop(sim, actor, g)
   const x = Math.round(actor.x)
   const dir = actor.facing
   const P = (lx: number, ly: number, w: number, h: number, color: string): void => {
     const px = dir === 1 ? x + lx : x + (W - lx - w)
     rect(ctx, color, px, top + ly, w, h)
   }
-  const darkSkin = (actor.style + Math.max(0, actor.crew)) % 3 === 2
-  const asleep = actor.pose === 'sleep'
-  const lean = actor.pose === 'lean' ? -1 : actor.pose === 'look' || asleep ? 1 : 0
   const look = actor.look ? LOOKS[actor.look] : undefined
+  const darkSkin = !look && (actor.style + Math.max(0, actor.crew)) % 3 === 2
+  const skin = darkSkin ? C.skinB : C.skinA
   return {
-    top,
+    g,
     P,
+    carrying: actor.carrying,
     shirt: look?.sleeve ?? shirtOf(actor),
-    skin: look ? C.skinA : darkSkin ? C.skinB : C.skinA,
-    skinShade: look ? C.skinAShade : darkSkin ? C.skinBShade : C.skinAShade,
-    skinLine: look ? C.skinALine : darkSkin ? C.skinBLine : C.skinALine,
-    hand: look?.glove ?? (look ? C.skinA : darkSkin ? C.skinB : C.skinA),
+    skin,
+    skinShade: darkSkin ? C.skinBShade : C.skinAShade,
+    skinLine: darkSkin ? C.skinBLine : C.skinALine,
+    hand: look?.glove ?? skin,
     hair: look
       ? [look.hair[0], look.hair[1]]
-      : HAIRS[[0, 2, 1, 3, 4, 0, 1, 2][actor.style % 8]! % HAIRS.length]!,
-    lean,
-    // 捂脸时隔一会儿摇一下头；睡着时头往前栽（站着打瞌睡栽得浅）
-    headDx:
-      lean +
-      (asleep ? (actor.seated ? 2 : 1) : 0) +
-      (actor.pose === 'facepalm' && Math.floor(sim.time * 4) % 4 === 0 ? -1 : 0),
-    // 睡着的人头跟着呼吸慢慢起伏一格
-    nod: asleep ? (actor.seated ? 4 : 2) + (Math.sin(sim.time * 1.6 + actor.style) > 0 ? 1 : 0) : 0
+      : HAIRS[[0, 2, 1, 3, 4, 0, 1, 2][actor.style % 8]! % HAIRS.length]!
   }
 }
 
-function person(ctx: Ctx, sim: OfficeSim, actor: Actor, light: Light): void {
-  const b = bodyOf(ctx, sim, actor)
-  const { P } = b
-  const f = sim.layout.floorY
-  const [shirtHi, shirtMid, shirtLo] = b.shirt
-  // 影子：脚下一块椭圆
-  if (!actor.seated) glaze(ctx, C.shadow, 0.3, Math.round(actor.x) + 2, f, 9, 2)
-  if (actor.look) {
-    // 认得出模型的队员：照那家的看板娘画，一整套另画（见 looksV2）
-    const asleep = actor.pose === 'sleep'
-    girl(actor.look, b, {
-      seated: actor.seated,
-      walk: actor.pose === 'walk' ? Math.floor(actor.stride) % 4 : -1,
-      closed: asleep || sim.blinking(actor),
-      talking: actor.pose === 'chat' && Math.floor(sim.time * 6) % 2 === 0,
-      dx: b.headDx,
-      dy: b.nod,
-      t: sim.time,
-      seed: actor.style
-    })
-    return
-  }
+// 悬浮金冠是制作人的身份标记，和模型本身的头饰分开。最高的兔耳占 7 格。
+const CROWN = [
+  '.....#.....',
+  '##..#*#..##',
+  '#*###+###*#',
+  '#++#+++#++#',
+  '.#+++r+++#.',
+  '.#=*****=#.',
+  '..#######..'
+]
+const CROWN_COLORS: Record<string, string> = {
+  '#': C.line,
+  '*': C.star,
+  '+': C.sun,
+  '=': C.brass,
+  r: C.rose
+}
 
+function crownRise(actor: Actor): number {
+  return CROWN.length + (actor.look ? 8 : 4)
+}
+
+function crown(b: Body, actor: Actor): void {
+  const y = -crownRise(actor)
+  CROWN.forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      const color = CROWN_COLORS[row[dx]!]
+      if (color) b.P(1 + b.g.dx + dx, y + dy, 1, 1, color)
+    }
+  })
+}
+
+/** 每行 25 格放进一个整数。用上下左右相邻的空格勾出剪影，不用读回画布。 */
+function silhouette(body: Body, actor: Actor): void {
+  const headroom = 7
+  const rows = new Uint32Array(headroom + STAND_H + 1)
+  const paint = body.P
+  body.P = (x, y, w, h, color) => {
+    if (w <= 0 || h <= 0) return
+    const bits = ((1 << w) - 1) << (x + PORTRAIT_X)
+    for (let i = y + headroom; i < y + headroom + h; i++) rows[i] = rows[i]! | bits
+    paint(x, y, w, h, color)
+  }
+  if (actor.look) girl(actor.look, body, body.g)
+  else defaultCrew(actor, body)
+  body.P = paint
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!
+    const edge = (row << 1) | (row >>> 1) | (rows[i - 1] ?? 0) | (rows[i + 1] ?? 0)
+    let ink = edge & ~row & ((1 << PORTRAIT_W) - 1)
+    while (ink) {
+      const bit = 31 - Math.clz32(ink)
+      paint(bit - PORTRAIT_X, i - headroom, 1, 1, C.crewInk)
+      ink ^= 1 << bit
+    }
+  }
+}
+
+function person(ctx: Ctx, sim: OfficeSim, actor: Actor): Body {
+  const b = bodyOf(ctx, sim, actor)
+  if (!actor.seated) {
+    const inset = b.g.lift || actor.hop > 0 ? 1 : 0
+    glaze(
+      ctx,
+      C.shadow,
+      0.35,
+      Math.round(actor.x) + 1 + inset,
+      sim.layout.floorY,
+      11 - 2 * inset,
+      2
+    )
+  }
+  if (actor.producer) crown(b, actor)
+  silhouette(b, actor)
+  return b
+}
+
+function defaultCrew(actor: Actor, b: Body): void {
+  const { P, g } = b
+  const [shirtHi, shirtMid, shirtLo] = b.shirt
   if (actor.seated) {
     // 坐着：大腿横着、小腿垂下
     P(4, 15, 7, 2, C.pants)
@@ -959,32 +989,21 @@ function person(ctx: Ctx, sim: OfficeSim, actor: Actor, light: Light): void {
     P(9, 17, 1, 4, C.pantsShade)
     P(9, 21, 3, 1, C.shoe)
     P(11, 21, 1, 1, C.shoeHi)
-  } else if (actor.pose === 'walk') {
-    const phase = Math.floor(actor.stride) % 4
-    if (phase === 1 || phase === 3) {
-      P(5, 18, 3, 7, C.pants)
-      P(5, 18, 1, 7, C.pantsShade)
-      P(5, 25, 4, 1, C.shoe)
-    } else {
-      const flip = phase === 2
-      P(4, 18, 5, 2, C.pants)
-      P(3, 20, 2, 5, flip ? C.pants : C.pantsShade)
-      P(8, 20, 2, 5, flip ? C.pantsShade : C.pants)
-      P(2, 25, 3, 1, C.shoe)
-      P(8, 25, 3, 1, C.shoe)
-      P(10, 25, 1, 1, C.shoeHi)
-    }
   } else {
-    P(4, 18, 2, 7, C.pantsShade)
-    P(7, 18, 2, 7, C.pants)
-    P(4, 25, 3, 1, C.shoe)
-    P(7, 25, 3, 1, C.shoe)
-    P(9, 25, 1, 1, C.shoeHi)
+    for (const far of [true, false]) {
+      const { x, y } = foot(g, far)
+      const knee = Math.round((x + (far ? 4 : 7)) / 2)
+      P(knee, 17, 3, 4, far ? C.pantsShade : C.pants)
+      P(x, 21, 2, y - 21, far ? C.pantsShade : C.pants)
+      P(x, 20, 1, y - 20, C.pantsShade)
+      P(x, y - 1, 2, 2, C.shoe)
+      P(x + 2, y, 1, 1, C.shoeHi)
+    }
   }
 
   // 身子：后背暗、前胸亮，领口露一点脖子
   const rows = actor.seated ? 5 : 8
-  const lx = 3 + b.lean
+  const lx = 3 + Math.sign(g.dx)
   P(lx, 10, 7, rows, shirtMid)
   P(lx, 10, 2, rows, shirtLo)
   P(lx + 5, 11, 2, Math.min(3, rows - 1), shirtHi)
@@ -996,14 +1015,13 @@ function person(ctx: Ctx, sim: OfficeSim, actor: Actor, light: Light): void {
   }
   if (!actor.seated) P(3, 17, 7, 1, C.pantsShade)
 
-  head(sim, actor, b)
-  // 夜里屏幕前的人脸被映得发青一点（在 deskAndScreen 里叠），这里不用管
-  void light
+  P(lx + 2, 11, 1, 1, shirtHi)
+  P(lx + 4, 13, 1, 1, actor.producer ? C.brassLight : shirtHi)
+  head(actor, b)
 }
 
-function head(sim: OfficeSim, actor: Actor, b: Body): void {
-  const dx = b.headDx
-  const dy = b.nod
+function head(actor: Actor, b: Body): void {
+  const { dx, dy, closed, talking, action, key } = b.g
   const H = (lx: number, ly: number, w: number, h: number, color: string): void =>
     b.P(lx + dx, ly + dy, w, h, color)
   // 脸：圆一点的 Q 版大头
@@ -1018,22 +1036,22 @@ function head(sim: OfficeSim, actor: Actor, b: Body): void {
   H(3, 1, 7, 8, b.skin)
   H(2, 2, 9, 6, b.skin)
   H(2, 2, 2, 6, b.skinShade)
-  // 眼睛：两只，近的那只带高光；眨眼、望天、睡着
-  const asleep = actor.pose === 'sleep'
-  const blink = !asleep && sim.blinking(actor)
-  const up = actor.pose === 'gaze' ? -1 : 0
-  if (asleep || blink) {
-    H(6, 5, 2, 1, b.skinLine)
-    H(9, 5, 2, 1, b.skinLine)
+  // 眼睛：眨眼、望天、睡着
+  const up = action === 'gaze' && key > 0 ? -1 : 0
+  if (closed) {
+    H(5, 5, 2, 1, C.eye)
+    H(9, 5, 2, 1, C.eye)
   } else {
-    H(6, 4 + up, 1, 2, C.eye)
-    H(9, 4 + up, 2, 2, C.eye)
-    H(10, 4 + up, 1, 1, C.glint)
+    for (const x of [5, 9]) {
+      H(x, 4 + up, 2, 2, C.eye)
+      H(x, 4 + up, 1, 1, C.glint)
+    }
   }
   H(5, 6, 1, 1, C.blush)
   H(10, 6, 1, 1, C.blush)
-  const talking = actor.pose === 'chat' && Math.floor(sim.time * 6) % 2 === 0
-  H(8, 7, talking ? 2 : 1, 1, talking ? b.skinLine : b.skinShade)
+  if (talking || (action === 'cheer' && key >= 2)) H(7, 7, 2, 2, C.rose)
+  else if (action === 'sleep' && key === 2) H(8, 7, 1, 2, b.skinLine)
+  else H(7, 8, 2, 1, b.skinLine)
   hair(actor, H, b)
 }
 
@@ -1050,6 +1068,9 @@ function hair(actor: Actor, H: Body['P'], b: Body): void {
     H(9, 3, 2, 1, c)
     H(4, 0, 4, 1, hi)
     H(3, 1, 2, 1, hi)
+    H(8, 1, 2, 1, hi)
+    H(1, 5, 1, 2, hi)
+    H(7, 3, 1, 1, c)
   }
   switch (style) {
     case 0: // 短发
@@ -1079,6 +1100,8 @@ function hair(actor: Actor, H: Body['P'], b: Body): void {
       H(3, -2, 7, 1, sm)
       H(2, -1, 9, 3, sm)
       H(3, -1, 4, 1, sh)
+      H(8, -1, 2, 2, C.cream)
+      H(3, 1, 6, 1, sl)
       H(9, 1, 4, 1, sl)
       H(1, 2, 2, 4, c)
       break
@@ -1106,145 +1129,23 @@ function hair(actor: Actor, H: Body['P'], b: Body): void {
       H(1, 3, 2, 3, C.bezel)
       H(1, 4, 1, 1, C.tealLight)
       H(3, 6, 5, 1, C.bezelLight)
+      H(7, 6, 1, 1, C.screenGlow)
       break
     default: // 高马尾
       cap()
       H(-1, 0, 2, 2, c)
       H(-2, 2, 2, 5, c)
       H(-2, 3, 1, 3, hi)
+      H(-2 - b.g.lift, 7, 2, 2, c)
       H(0, 1, 1, 1, C.rose)
-  }
-}
-
-function arms(ctx: Ctx, sim: OfficeSim, actor: Actor): void {
-  const b = bodyOf(ctx, sim, actor)
-  const { P } = b
-  const t = sim.time
-  const [, sleeve, sleeveLo] = b.shirt
-  const hand = b.hand
-  const seed = actor.style * 1.3
-  const pose: Pose = actor.pose
-  switch (pose) {
-    case 'type': {
-      const tap = Math.floor(t * 10 + seed) % 2
-      P(6, 11, 5, 2, sleeve)
-      P(6, 12, 5, 1, sleeveLo)
-      P(11, 11 + tap, 2, 1, hand)
-      P(12, 12 - tap, 1, 1, hand)
-      break
-    }
-    case 'read':
-    case 'look':
-      P(7 + b.lean, 11, 2, 3, sleeve)
-      P(9 + b.lean, 8, 2, 3, sleeve)
-      P(10 + b.lean, 7, 2, 2, hand)
-      break
-    case 'lean':
-      P(1, 2, 2, 8, sleeve)
-      P(1, 2, 1, 8, sleeveLo)
-      P(1, 1, 2, 1, hand)
-      break
-    case 'play': {
-      const bounce = Math.floor(t * 6) % 2
-      P(6, 11, 4, 2, sleeve)
-      P(9, 10 - bounce, 4, 2, C.bezel)
-      P(9, 10 - bounce, 1, 1, C.codeB)
-      P(12, 10 - bounce, 1, 1, C.codeC)
-      break
-    }
-    case 'sleep':
-      P(6, 12, 6, 2, sleeve)
-      P(6, 13, 6, 1, sleeveLo)
-      break
-    case 'drink':
-      if ((t + seed) % 3.2 < 1.3) {
-        // 举到嘴边喝一口
-        P(7, 11, 2, 3, sleeve)
-        P(8, 8, 2, 3, sleeve)
-        P(9, 6, 3, 3, C.cream)
-        P(9, 6, 3, 1, C.woodDeep)
-        P(12, 7, 1, 1, C.cream)
-      } else {
-        // 端在胸前歇着
-        P(6, 11, 4, 2, sleeve)
-        P(6, 12, 4, 1, sleeveLo)
-        P(10, 9, 3, 3, C.cream)
-        P(10, 9, 3, 1, C.woodDeep)
-        P(13, 10, 1, 1, C.cream)
-      }
-      break
-    case 'stretch':
-    case 'cheer': {
-      // 两只手举过头顶，贴着头两侧（不挡脸）；欢呼时一上一下地挥
-      const wave = pose === 'cheer' ? Math.floor(t * 5 + seed) % 2 : 0
-      P(0, 4 + wave, 2, 7 - wave, sleeve)
-      P(0, 4 + wave, 1, 7 - wave, sleeveLo)
-      P(0, 2 + wave, 2, 2, hand)
-      P(11, 5 - wave, 2, 6 + wave, sleeve)
-      P(11, 3 - wave, 2, 2, hand)
-      break
-    }
-    case 'water':
-      P(7, 12, 3, 2, sleeve)
-      P(10, 11, 4, 3, C.teal)
-      P(10, 11, 4, 1, C.tealLight)
-      P(14, 10, 2, 1, C.teal)
-      break
-    case 'write': {
-      const reach = Math.floor(t * 4) % 3
-      P(7, 7 + reach, 4, 2, sleeve)
-      P(11, 6 + reach, 2, 2, hand)
-      P(13, 6 + reach, 1, 2, C.rose)
-      break
-    }
-    case 'facepalm':
-      P(7, 9, 2, 5, sleeve)
-      P(8, 5, 3, 3, hand)
-      break
-    case 'chat': {
-      const wave = Math.floor(t * 3 + seed) % 2
-      P(7, 11 - wave, 3, 2, sleeve)
-      P(10, 10 - wave, 2, 2, hand)
-      break
-    }
-    case 'gaze':
-      P(2, 12, 2, 3, sleeveLo)
-      break
-    case 'walk': {
-      const swing = Math.floor(actor.stride) % 4
-      const ax = swing === 0 ? 4 : swing === 2 ? 8 : 6
-      P(ax, 11, 2, 5, sleeve)
-      P(ax, 11, 1, 5, sleeveLo)
-      P(ax, 16, 2, 1, hand)
-      break
-    }
-    default:
-      if (actor.seated) {
-        P(6, 11, 4, 2, sleeve)
-        P(10, 11, 2, 1, hand)
-      } else {
-        P(6, 11, 2, 5, sleeve)
-        P(6, 11, 1, 5, sleeveLo)
-        P(6, 16, 2, 1, hand)
-      }
-  }
-  if (actor.carrying === 'cup' && pose === 'walk') {
-    P(8, 11, 3, 3, C.cream)
-    P(8, 11, 3, 1, C.woodDeep)
-  }
-  if (actor.carrying === 'book' && (pose === 'read' || pose === 'sit')) {
-    const [, mid, lo] = SHIRTS[(Math.max(0, actor.crew) + 3) % SHIRTS.length]!
-    P(9, 8, 3, 5, mid)
-    P(9, 8, 1, 5, lo)
-    P(10, 9, 2, 3, C.cream)
   }
 }
 
 // ── 夜里的光 ──────────────────────────────────────────────────────────────
 
-function nightLighting(ctx: Ctx, sim: OfficeSim, light: Light): void {
+function nightLighting(ctx: Ctx, sim: OfficeSim): void {
   const L = sim.layout
-  glaze(ctx, C.nightTint, 0.32, 0, 0, L.width, L.height)
+  glaze(ctx, C.nightTint, 0.2, 0, L.wallY - 18, L.width, L.height - L.wallY + 18)
   // 显示器、落地灯一圈圈的暖光（分层的方块光，像素画常用的那种）
   for (const [id, desk] of L.desks) {
     const owner = sim.actors.get(id)
@@ -1260,8 +1161,7 @@ function nightLighting(ctx: Ctx, sim: OfficeSim, light: Light): void {
     )
   }
   if (L.sofaX !== null) pool(ctx, C.warm, L.sofaX + 51, L.floorY - 14, 22, 16, 0.07)
-  // 吊灯一样的窗光：夜里窗户反而是暗的，留给星星
-  void light
+  pool(ctx, C.lamp, L.machineX + 17, L.floorY - 33, 33, 24, 0.08)
 }
 
 // ── 气泡、粒子、标记 ─────────────────────────────────────────────────────
@@ -1277,8 +1177,17 @@ const ICONS: Record<BubbleIcon, string[]> = {
   q: ['.xxx.', 'x...x', '...x.', '..x..', '.....', '..x..']
 }
 
-function bubble(ctx: Ctx, sim: OfficeSim, actor: Actor, icon: BubbleIcon, alert: boolean): void {
+/** 制作人跳起来时，气泡和悬停箭头也要跟着移到皇冠上方。 */
+function indicatorAnchor(sim: OfficeSim, actor: Actor): { x: number; y: number } {
   const head = sim.headOf(actor)
+  const g = spritePose(actor, sim.reduced ? 1 : sim.time, false)
+  head.x += g.dx
+  head.y = bodyTop(sim, actor, g) - (actor.producer ? crownRise(actor) : actor.look ? 5 : 0)
+  return head
+}
+
+function bubble(ctx: Ctx, sim: OfficeSim, actor: Actor, icon: BubbleIcon, alert: boolean): void {
+  const head = indicatorAnchor(sim, actor)
   const rows = ICONS[icon]
   const w = Math.max(...rows.map((r) => r.length)) + 4
   const h = rows.length + 4
@@ -1311,7 +1220,7 @@ function bubble(ctx: Ctx, sim: OfficeSim, actor: Actor, icon: BubbleIcon, alert:
 }
 
 function marker(ctx: Ctx, sim: OfficeSim, actor: Actor, color: string): void {
-  const head = sim.headOf(actor)
+  const head = indicatorAnchor(sim, actor)
   const bob = Math.round(Math.sin(sim.time * 4))
   const y = head.y - 9 + bob
   rect(ctx, C.line, head.x - 3, y - 1, 7, 1)
@@ -1505,14 +1414,13 @@ export class OfficeCat {
 
 /** 人在名片画布里从第几格开始画：左边这几格留给尾巴、翅膀和甩起来的马尾 */
 const PORTRAIT_X = 7
-/** 名片小人的画布：左边留 7 格、右边留 5 格（伸出去的手、前面的马尾），头顶留 8 格给兔耳、龙角和举起的手 */
+/** 名片小人的画布：左边留 7 格、右边留 5 格（伸出去的手、前面的马尾） */
 export const PORTRAIT_W = W + PORTRAIT_X + 5
 /**
- * 画布两侧各有几格是「出血」：只给尾巴、马尾这些伸出去的东西用，排版时不占位置
- * （人身子两侧各留 2 格算正常留白）。名片按这个数把画布往两边让出去，小人才站在正中
+ * 卡框内要容下描边和伸出去的道具。头顶给兔耳、龙角和悬浮金冠留白。
  */
-export const PORTRAIT_BLEED = { left: PORTRAIT_X - 2, right: 3 }
-export const PORTRAIT_H = STAND_H + 9
+export const PORTRAIT_BLEED = { left: PORTRAIT_X - 4, right: 2, top: CROWN.length + 1 }
+export const PORTRAIT_H = STAND_H + 9 + PORTRAIT_BLEED.top
 
 /**
  * 任务板角色卡上的小人：和办公室里是同一个人（同发型、同肤色、同衬衫），
@@ -1538,11 +1446,11 @@ export function drawPortraitV2(
     pose,
     seated: !!who.seated,
     hop: 0,
-    // 走路的相位在办公室里跟着位移走；名片上没有位移，按时间走，一秒六步
-    stride: pose === 'walk' ? Math.floor(time * 6) : 0,
+    stride: pose === 'walk' ? time * 6 : 0,
+    carrying: pose === 'read' ? 'book' : null,
     blinkAt: 0
   } as unknown as Actor
-  // 站着的人头顶在 floorY - 25：落在第 8 行，脚底贴着画布底（下面留 1 行给影子）
+  // 站着的人头顶在 floorY - 25，脚底下面留 1 行给影子
   const blink = (time + who.style * 0.7) % 3.6 < 0.14
   const sim = {
     layout: { floorY: PORTRAIT_H - 2 },
@@ -1550,6 +1458,5 @@ export function drawPortraitV2(
     blinking: () => blink
   } as unknown as OfficeSim
   ctx.clearRect(0, 0, PORTRAIT_W, PORTRAIT_H)
-  person(ctx, sim, actor, { hour: 12, night: false, dusk: false })
-  arms(ctx, sim, actor)
+  arms(person(ctx, sim, actor))
 }

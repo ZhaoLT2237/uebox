@@ -2,8 +2,7 @@
  * V2 的静态家具素材：像素图，原图由图像模型按「64 格画布、品红底」生成，
  * 再用 scripts 之外的一次性脚本采样回真正的像素网格、抠掉品红（成品就是这里这些 PNG）。
  *
- * 素材里被品红包住的透明区是「洞」（窗玻璃）：画的时候先在洞里画天，再盖素材。
- * 洞的位置不写死，加载时从透明像素里算出来 —— 换一张素材不用改代码。
+ * 新版的整面钢窗由 harbor.ts 绘制，不再加载旧窗框。
  */
 
 import bookshelf from './sprites/bookshelf.png'
@@ -14,7 +13,6 @@ import hangingPlant from './sprites/hanging_plant.png'
 import plantBig from './sprites/plant_big.png'
 import sofa from './sprites/sofa.png'
 import waterCooler from './sprites/water_cooler.png'
-import windowFrame from './sprites/window.png'
 
 export interface SpriteRect {
   x: number
@@ -41,8 +39,7 @@ const SOURCES: Record<string, string> = {
   hanging_plant: hangingPlant,
   plant_big: plantBig,
   sofa,
-  water_cooler: waterCooler,
-  window: windowFrame
+  water_cooler: waterCooler
 }
 
 /** 从边上灌水：灌不到的透明像素就是洞，按连通块给出外接矩形 */

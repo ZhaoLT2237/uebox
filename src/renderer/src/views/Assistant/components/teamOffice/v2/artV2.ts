@@ -9,7 +9,7 @@
  * 木地板反成浅色只会很怪）。所以它和图片素材一样，是**美术数据**，集中写在这一个文件里，
  * 界面的其余部分照旧只用主题 token。
  *
- * 参考气质：温暖的木质咖啡馆 + 绿植 + 霓虹招牌，像《风来之国》那一路的室内像素画。
+ * 海湾工作室：深色钢窗、胡桃木、琥珀灯和透过玻璃的天光。
  */
 
 import type { OfficeProfile } from '../officeSim'
@@ -17,24 +17,29 @@ import type { OfficeProfile } from '../officeSim'
 export const C = {
   // 描边：深棕，不用纯黑
   line: '#2b1d1a',
-  lineGreen: '#1d2b22',
-  // 墙纸：鼠尾草绿 + 暗纹
-  wall: '#4d6a55',
-  wallLight: '#5a7a60',
-  wallDark: '#3e5646',
-  wallMotif: '#668a6b',
+  // 砖墙、窗框、灯罩
+  wall: '#62404a',
+  wallLight: '#77505a',
+  wallDark: '#412f3e',
+  wallMotif: '#533945',
+  steel: '#222238',
+  steelLight: '#546080',
+  steelDark: '#14172c',
+  steelMid: '#333750',
+  lamp: '#ffb45e',
+  lampCore: '#fff4b8',
   // 护墙板、木作
-  wood: '#7a5238',
-  woodLight: '#93684a',
-  woodDark: '#5a3a28',
-  woodDeep: '#43291d',
-  woodHi: '#b0835b',
+  wood: '#935340',
+  woodLight: '#bf7350',
+  woodDark: '#603544',
+  woodDeep: '#342330',
+  woodHi: '#f3ad70',
   // 地板
-  plank: '#8d5c3d',
-  plankLight: '#a06b47',
-  plankDark: '#714830',
-  plankSeam: '#553522',
-  plankHi: '#bb8a5e',
+  plank: '#70404a',
+  plankLight: '#945351',
+  plankDark: '#633948',
+  plankSeam: '#4a2c3d',
+  plankHi: '#c77859',
   // 奶油色、黄铜
   cream: '#f0e4c8',
   creamMid: '#d8c7a2',
@@ -62,28 +67,22 @@ export const C = {
   skyDay: '#9fd4e6',
   skyDayLight: '#cdeef3',
   skyDusk: '#f0a35c',
-  skyDuskHigh: '#c96a6a',
   skyNight: '#1d2948',
-  skyNightLight: '#2c3d66',
   cloud: '#f6f2e6',
   star: '#f5e9b8',
   sun: '#ffd36e',
-  city: '#5d6f8a',
-  cityNight: '#26324f',
-  cityLight: '#ffd36e',
   // 屏幕
   bezel: '#22252b',
   bezelLight: '#3a3e47',
-  screen: '#16283a',
-  screenGlow: '#7fe3d0',
+  screen: '#102338',
+  screenGlow: '#70f0df',
   codeA: '#f2cf7a',
   codeB: '#ee8f8f',
   codeC: '#9fd4e6',
   codeD: '#b6e38a',
   // 霓虹
-  neon: '#ff6fa8',
-  neonGlow: '#ffb3d1',
-  neonDim: '#8a3a5c',
+  neon: '#ff816c',
+  neonGlow: '#ffdf9b',
   // 软木板、便利贴
   cork: '#b88a5a',
   corkDark: '#9a6f45',
@@ -94,13 +93,14 @@ export const C = {
   noteBlocked: '#f09090',
   pin: '#d9667a',
   // 人
-  skinA: '#f2c6a0',
-  skinAShade: '#d9a07c',
-  skinALine: '#9a5f45',
+  crewInk: '#161329',
+  skinA: '#ffe0be',
+  skinAShade: '#eea486',
+  skinALine: '#a95d58',
   skinB: '#c88a62',
   skinBShade: '#a86c4a',
   skinBLine: '#6e4130',
-  blush: '#e8907c',
+  blush: '#f28580',
   eye: '#2b1d1a',
   glint: '#ffffff',
   pants: '#3b3654',
@@ -125,7 +125,38 @@ export const C = {
   catCream: '#f6e2c0'
 } as const
 
-/** 衬衫：[亮, 中, 暗]。制作人穿深蓝西装 */
+/** 海湾远景。天和海由上到下排，山和楼由远到近排。 */
+export const BAY = {
+  day: {
+    sky: ['#428ad2', '#55ace1', '#7cd0ea', '#a6e2ea', '#ffebba'],
+    cloud: ['#fff6da', '#ffdfbb', '#b0cee5'],
+    hills: ['#a398c6', '#7d8dbc', '#497ba1'],
+    towers: ['#7d91b8', '#566c9c', '#344d78'],
+    water: ['#83d9dc', '#3eabc6', '#327aaa'],
+    reflection: '#fff1b6',
+    sun: '#fff9cc'
+  },
+  dusk: {
+    sky: ['#595aa1', '#976fb5', '#ec8898', '#ffad75', '#ffe09a'],
+    cloud: ['#fff1a5', '#ffad73', '#b56290'],
+    hills: ['#d37590', '#9e5f8a', '#664e80'],
+    towers: ['#995e8c', '#594674', '#343360'],
+    water: ['#ffab76', '#b76689', '#604d8a'],
+    reflection: '#ffde8e',
+    sun: '#fff8b3'
+  },
+  night: {
+    sky: ['#131937', '#252c61', '#3c4a91', '#5e70ad', '#bd90b8'],
+    cloud: ['#8788c8', '#555d9e', '#353d78'],
+    hills: ['#635795', '#424780', '#303767'],
+    towers: ['#38386a', '#22294e', '#191e40'],
+    water: ['#556ab4', '#36468b', '#252b5b'],
+    reflection: '#8bdfff',
+    sun: '#fff6cd'
+  }
+} as const
+
+/** 衬衫：[亮, 中, 暗]。制作人未匹配模型时穿深蓝西装 */
 export const SHIRTS: [string, string, string][] = [
   ['#86a6ee', '#5b7fd1', '#3f5ba3'],
   ['#f0907a', '#d96a55', '#a84a3c'],

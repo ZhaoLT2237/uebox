@@ -2874,6 +2874,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         lootHint: 'Click a scroll to open it',
         noLoot: 'Nothing delivered yet',
         planning: 'The producer is planning the work',
+        producerWorking: 'Working',
+        producerAwaiting: 'Waiting on {name}',
         recruiting: 'The producer has not hired anyone yet',
         people: '{n} people',
         phase: {

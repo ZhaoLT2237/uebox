@@ -69,6 +69,37 @@ export const CROSS: PixelArt = {
   palette: { r: C.roseLight }
 }
 
+/** 名册与成果架：并肩的两个人、打开的宝箱 */
+export const PARTY: PixelArt = {
+  rows: [
+    '..ttt...yy..',
+    '.tccct.yppy.',
+    '.tccct.yppy.',
+    '..ttt...yy..',
+    '............',
+    '.tccct.yppy.',
+    'tccccc.typpy',
+    'tccccc.typpy',
+    'tttttt.tyyyy'
+  ],
+  palette: { t: C.tealLight, c: C.screenGlow, y: C.brass, p: C.lampCore }
+}
+
+export const CHEST: PixelArt = {
+  rows: [
+    '..yyyyyyyy..',
+    '.yooyyyyooy.',
+    '.yooooooooy.',
+    '..dddddddd..',
+    'yppppppppppy',
+    'yoodpyypdooy',
+    'yoodyppydooy',
+    'yooddddddooy',
+    'yyyyyyyyyyyy'
+  ],
+  palette: { y: C.brass, o: C.woodLight, d: C.woodDeep, p: C.lampCore }
+}
+
 /** 委托板标题前的小旗子 */
 export const FLAG: PixelArt = {
   rows: ['pRRRR.', 'pRRRRR', 'pRRRR.', 'p.....', 'p.....', 'p.....'],

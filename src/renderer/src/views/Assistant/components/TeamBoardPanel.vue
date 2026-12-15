@@ -84,6 +84,7 @@
       <div class="office-wrap">
         <TeamOffice
           :team="team"
+          :producer-look="producer.look"
           :running="running"
           :session-id="sessionId"
           :activity="activity ?? []"
@@ -96,6 +97,7 @@
       <TeamQuestBoard
         :team="team"
         :model="model"
+        :producer="producer"
         :activity="activity ?? []"
         :selected="selected"
         :model-choices="modelChoices"
@@ -128,6 +130,7 @@ import AppTag from '@renderer/components/AppTag.vue'
 import {
   ACCEPTOR,
   PRODUCER,
+  teamModelLabel,
   type MemberThinkingLevel,
   type TeamActivity,
   type TeamModel,
@@ -140,10 +143,11 @@ import type { TeamReportTab } from '../composables/useTeamTab'
 import PmBriefSection from './PmBriefSection.vue'
 import TeamDismissalList from './TeamDismissalList.vue'
 import TeamOffice from './teamOffice/TeamOffice.vue'
+import { modelLook } from './teamOffice/modelLook'
 import TeamQuestBoard from './teamQuest/TeamQuestBoard.vue'
 import { QUEST_VARS } from './teamQuest/questPalette'
 import { useTeamLabels } from './teamBoardLabels'
-import { buildBoardModel } from './teamBoardModel'
+import { buildBoardModel, producerMood, type ProducerView } from './teamBoardModel'
 import { teamUsageRows, usageCostIsPartial } from './teamUsage'
 import { formatTokenCount, formatUsageCost } from '../composables/tokenUsageFormat'
 
@@ -161,6 +165,8 @@ const props = defineProps<{
   sessionId?: string
   /** 队员最近的动态，旧的在前 */
   activity?: TeamActivity[]
+  /** 制作人跟随当前对话的模型，外部团队未提供时保留默认形象。 */
+  producerModel?: TeamModel
 }>()
 const emit = defineEmits<{
   /** 用户点了摘要行：在右侧面板打开「团队任务」 */
@@ -193,6 +199,12 @@ onMounted(() => {
 const model = computed(() =>
   buildBoardModel(props.team, props.activity ?? [], { running: !!props.running, now: now.value })
 )
+
+const producer = computed<ProducerView>(() => ({
+  model: props.producerModel ? teamModelLabel(props.modelChoices ?? [], props.producerModel) : '',
+  look: modelLook(props.producerModel),
+  ...producerMood(props.team, !!props.running)
+}))
 
 /** 外部团队结束只是标记：它的循环在 Claude Code 里，要用户自己去那边停 */
 const endTitle = computed(() => {
@@ -244,7 +256,7 @@ const phaseLabel = computed(() => {
 const summary = computed(() => {
   const m = model.value
   const parts = [
-    t('assistant.teamBoard.ui.people', { n: props.team.members.length }),
+    t('assistant.teamBoard.ui.people', { n: props.team.members.length + 1 }),
     phaseLabel.value
   ]
   if (m.round.length) {
@@ -387,7 +399,7 @@ watch(
 .team-board-body {
   flex: 1;
   min-height: 0;
-  /* 办公室下面接一整块深木色的委托板，滚到底也是它 */
+  /* 办公室下面接一整块委托板，滚到底也是它 */
   background: var(--q-bg);
   overflow-y: auto;
 }
@@ -397,7 +409,7 @@ watch(
 }
 
 .office-wrap {
-  /* 办公室装进一个缺角的木框，和下面委托板的框是一套 */
+  /* 办公室和委托板共用缺角边框 */
   padding: 19px 19px 0;
 
   :deep(.team-office),

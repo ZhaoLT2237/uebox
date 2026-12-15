@@ -5,7 +5,7 @@
 
 import type { TeamStateView } from '@core/shared/agentTeam'
 
-import { PRODUCER_SHIRT, SHIRTS } from './v2/artV2'
+import { C, SHIRTS } from './v2/artV2'
 
 /** 衬衫有几种颜色，人多了轮着用 */
 export const CREW_COUNT = SHIRTS.length
@@ -18,7 +18,7 @@ export function crewIndexOf(team: TeamStateView, name: string): number {
   return index < 0 ? 0 : index % CREW_COUNT
 }
 
-/** 身份色：CSS 能用的颜色值。crew = -1 是制作人 */
+/** 制作人用皇冠的金色，其余队员沿用工位的身份色。 */
 export function crewColor(crew: number): string {
-  return crew < 0 ? PRODUCER_SHIRT[1] : SHIRTS[crew % SHIRTS.length]![1]
+  return crew < 0 ? C.brassLight : SHIRTS[crew % SHIRTS.length]![1]
 }
