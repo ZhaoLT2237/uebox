@@ -7,6 +7,10 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+// CoreMinimal 不带这两个；以前靠共享 PCH 顺带声明，不走 PCH 的编译就找不到
+class AActor;
+class FNumericProperty;
+
 /**
  * 把 JSON 对象的键取成 FString。
  *

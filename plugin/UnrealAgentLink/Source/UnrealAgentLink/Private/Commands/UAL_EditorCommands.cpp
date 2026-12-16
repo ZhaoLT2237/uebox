@@ -48,6 +48,7 @@
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Brushes/SlateColorBrush.h"
+#include "Rendering/DrawElementPayloads.h"
 #include "Styling/CoreStyle.h"
 #include "Internationalization/Culture.h"
 #include "Widgets/Docking/SDockTab.h"
