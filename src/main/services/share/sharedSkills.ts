@@ -1,5 +1,5 @@
 /**
- * 共享技能在本机的那一半：装进用户技能目录、把自己的技能打成共享包、记住署名和修改码。
+ * 共享技能在本机的那一半：装进用户技能目录、把自己的技能打成共享包、记住分享过哪些。
  *
  * ## 装到哪
  *
@@ -81,6 +81,7 @@ export async function installSharedSkill(skill: SharedSkill): Promise<{ path: st
   const target = existing?.path ?? join(userSkillsDir(), skill.id)
   // 临时目录放在技能目录外面：万一残留，也不会被当成一个技能扫出来
   const staging = join(app.getPath('userData'), 'share', 'staging', skill.id)
+  const backup = join(app.getPath('userData'), 'share', 'backup', skill.id)
   if (!insideUserSkills(target)) {
     throw new Error(`技能 ${skill.id} 的安装路径超出了用户技能目录。`)
   }
@@ -102,10 +103,25 @@ export async function installSharedSkill(skill: SharedSkill): Promise<{ path: st
       installedAt: new Date().toISOString()
     }
     await writeFile(join(staging, SHARE_META_FILE), JSON.stringify(meta, null, 2), 'utf8')
-    await rm(target, { recursive: true, force: true })
+    // 旧版本先挪开、新版本到位后再删：换不过去时挪回来，不会两头都没了
+    await rm(backup, { recursive: true, force: true })
+    await mkdir(join(backup, '..'), { recursive: true })
+    const hadOld = await rename(target, backup).then(
+      () => true,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return false
+        throw error
+      }
+    )
     // 新装的盒子还没有用户技能目录，rename 不会替你建父目录
     await mkdir(join(target, '..'), { recursive: true })
-    await rename(staging, target)
+    try {
+      await rename(staging, target)
+    } catch (error) {
+      if (hadOld) await rename(backup, target).catch(() => undefined)
+      throw error
+    }
+    await rm(backup, { recursive: true, force: true }).catch(() => undefined)
   } catch (error) {
     await rm(staging, { recursive: true, force: true }).catch(() => undefined)
     throw error

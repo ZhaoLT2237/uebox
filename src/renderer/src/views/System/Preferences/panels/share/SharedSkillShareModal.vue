@@ -106,8 +106,6 @@ function openPage(): void {
     </template>
 
     <template v-else-if="pack">
-      <p class="note">{{ $t('profile.skills.shareNote') }}</p>
-
       <div class="field">
         <span class="label">{{ $t('profile.skills.shareFiles') }}</span>
         <ul class="files">

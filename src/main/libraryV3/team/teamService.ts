@@ -347,11 +347,18 @@ export class TeamService {
       this.startStream(serverId)
       void this.renewCredential(serverId).catch(() => undefined)
     }
-    // 交给 UE 的长令牌：每 6 小时看一眼，剩不到五分之一寿命就重领
-    if (!this.renewTimer && servers.size > 0) {
+    // 交给 UE 的长令牌：每 6 小时看一眼，剩不到五分之一寿命就重领。
+    // 每次现读团队列表：之后加入的团队也要续
+    if (!this.renewTimer) {
       this.renewTimer = setInterval(
         () => {
-          for (const serverId of servers) void this.renewCredential(serverId).catch(() => undefined)
+          void this.host
+            .libraries()
+            .then((records) => {
+              const ids = new Set(records.filter((r) => r.team).map((r) => r.serverId))
+              for (const serverId of ids) void this.renewCredential(serverId).catch(() => undefined)
+            })
+            .catch(() => undefined)
         },
         6 * 60 * 60 * 1000
       )
@@ -546,9 +553,12 @@ export class TeamService {
         // 「电脑上已经有这个工程？」：先在旁边克隆出版本信息，再挪进来，只下载不一样的
         progress({ phase: 'syncing' })
         const temp = `${target}.uebox-${randomUUID().slice(0, 8)}`
-        await this.cloneInto(record.serverId, remote, temp, unsynced, signal, ['--bare'])
-        await fs.rename(join(temp, '.lore'), join(target, '.lore'))
-        await fs.rm(temp, { recursive: true, force: true })
+        try {
+          await this.cloneInto(record.serverId, remote, temp, unsynced, signal, ['--bare'])
+          await fs.rename(join(temp, '.lore'), join(target, '.lore'))
+        } finally {
+          await fs.rm(temp, { recursive: true, force: true })
+        }
         await this.lore(record.serverId, target, ['sync'], signal)
       } else {
         progress({ phase: 'syncing' })
@@ -743,7 +753,9 @@ export class TeamService {
         await fs.mkdir(dirname(target), { recursive: true })
         await fs.copyFile(source, target)
         kept = target
-      } catch {
+      } catch (error) {
+        // 留不下这一份就不丢改动；文件本来就不在（删掉的那种）才没什么可留
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
         kept = null
       }
       await this.lore(record.serverId, team.localPath, ['reset', path], signal)

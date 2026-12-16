@@ -3848,8 +3848,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       browseShared: 'Browse shared skills',
       share: 'Share',
       shareTitle: 'Share "{name}"',
-      shareNote:
-        'Publishes the skill to the shared library on the UE Box website so other users can install it. Sharing it again from the same account updates it.',
       shareFiles: 'Files to submit',
       shareSkipped:
         'These files do not meet the sharing requirements and will not be submitted: {list}',

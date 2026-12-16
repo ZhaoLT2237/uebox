@@ -3740,7 +3740,6 @@ export default {
       browseShared: '浏览共享技能',
       share: '分享',
       shareTitle: '分享「{name}」',
-      shareNote: '发布到官网共享库，其他用户可以安装。以后用同一个账户再分享这个技能就是更新。',
       shareFiles: '将提交以下文件',
       shareSkipped: '以下文件不符合共享要求，不会提交：{list}',
       shareAccount: '作者',
