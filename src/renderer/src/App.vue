@@ -15,7 +15,6 @@ import {
 import { message } from '@renderer/utils/messageManager'
 import { useI18n } from '@renderer/hooks/useI18n'
 import TeamGlobalHost from '@renderer/views/AssetManagement/team/TeamGlobalHost.vue'
-import SharedSkillInstallHost from '@renderer/views/System/Preferences/panels/share/SharedSkillInstallHost.vue'
 import ProviderLinkHost from '@renderer/views/System/Preferences/panels/AIProviders/ProviderLinkHost.vue'
 import { repairRuleEchoTitles } from '@renderer/composables/sessionTitleRepair'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
@@ -166,7 +165,6 @@ onUnmounted(() => {
           <router-view />
         </div>
         <TeamGlobalHost />
-        <SharedSkillInstallHost />
         <ProviderLinkHost />
       </div>
     </template>

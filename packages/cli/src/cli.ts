@@ -12,7 +12,6 @@ import { runBlueprintImpact } from './commands/blueprint.js'
 import { runDoctor } from './commands/doctor.js'
 import { runToolsInvoke } from './commands/invoke.js'
 import { runProjectsList, runProjectsWait } from './commands/projects.js'
-import { runSkillsAdd } from './commands/skills.js'
 import { runViewportScreenshot } from './commands/screenshot.js'
 import {
   runTeamGate,
@@ -162,10 +161,6 @@ async function dispatch(parsed: ParsedArgs, env: NodeJS.ProcessEnv, io: RunIO): 
     case 'team':
       return dispatchTeam(parsed, sub, shared)
 
-    case 'skills':
-      if (sub !== 'add') throw unknownCommand(['skills add <技能名或技能页地址>'])
-      return runSkillsAdd({ ...shared, ref: parsed.command.slice(2).join(' ') })
-
     default:
       throw unknownCommand([
         'ask "<要做的事>"',
@@ -179,7 +174,6 @@ async function dispatch(parsed: ParsedArgs, env: NodeJS.ProcessEnv, io: RunIO): 
         'tools call <name>',
         'tools batch',
         'viewport screenshot',
-        'skills add <技能名或技能页地址>',
         'team list|status|use|gate|round'
       ])
   }
