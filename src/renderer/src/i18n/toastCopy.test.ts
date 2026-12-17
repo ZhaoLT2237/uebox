@@ -19,7 +19,6 @@ const bilingualToastKeys = [
   'assetLib.baiduyun.upload.error.api',
   'notebook.list.renameEmpty',
   'notebook.list.createWithNoteSuccess',
-  'serverManagement.toast.vaultCreated',
   'assetManagement.dialog.apiUnavailable'
 ]
 

@@ -8,7 +8,6 @@ import {
   PhCubeTransparent,
   PhGear,
   PhCube,
-  PhHardDrives,
   PhSphere,
   PhHouse,
   PhFolders,
@@ -147,10 +146,6 @@ const getTabIcon = (path: string): Component => {
   // 设置/偏好
   if (path.includes('setting') || path.includes('preferences')) {
     return PhGear
-  }
-  // 服务器管理
-  if (path.includes('server-management')) {
-    return PhHardDrives
   }
   // 默认图标
   return PhHouse

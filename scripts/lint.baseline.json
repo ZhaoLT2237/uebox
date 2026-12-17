@@ -15,16 +15,8 @@
     "errors": 3,
     "warnings": 0
   },
-  "src/main/ipc/assetImport.ts": {
-    "errors": 2,
-    "warnings": 0
-  },
   "src/main/ipc/baiduyun.ts": {
     "errors": 4,
-    "warnings": 0
-  },
-  "src/main/ipc/dragDrop.ts": {
-    "errors": 2,
     "warnings": 0
   },
   "src/main/ipc/networkVault.ts": {
@@ -268,10 +260,6 @@
     "warnings": 0
   },
   "src/main/utils/assetDependency/AssetDependencyResolver.ts": {
-    "errors": 2,
-    "warnings": 0
-  },
-  "src/main/utils/assetDependency/AssetImportManager.ts": {
     "errors": 2,
     "warnings": 0
   },
@@ -763,16 +751,12 @@
     "errors": 6,
     "warnings": 0
   },
-  "src/renderer/src/views/ServerManagement/index.vue": {
-    "errors": 14,
-    "warnings": 0
-  },
   "src/renderer/src/views/System/NotFound.vue": {
     "errors": 2,
     "warnings": 0
   },
   "src/renderer/src/views/System/Preferences/panels/ProfileAsset.vue": {
-    "errors": 16,
+    "errors": 10,
     "warnings": 0
   },
   "src/renderer/src/views/System/Preferences/panels/ProfileNamingRules.vue": {

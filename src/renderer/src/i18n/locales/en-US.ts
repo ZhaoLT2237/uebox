@@ -4011,8 +4011,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       selectAppSuccess: 'Settings saved',
       selectAppFailed: 'Failed to select application',
       clearAppSuccess: 'Restored to default',
-      updateKeyRequired: 'Enter an API key first',
-      updateRestarting: 'Update complete; the server is restarting',
       defaultAppLabel: 'Default',
       categories: {
         image: 'Image',
@@ -5150,105 +5148,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       pending: 'Not checked'
     }
   },
-  serverManagement: {
-    header: {
-      title: 'Asset Node Management'
-    },
-    status: {
-      connected: 'Connected',
-      connecting: 'Connecting...',
-      error: 'Connection failed',
-      idle: 'Not connected'
-    },
-    tabs: {
-      server: 'Node & Vault'
-    },
-    auth: {
-      memberMode: 'Member account',
-      ownerMode: 'Owner key'
-    },
-    connection: {
-      sectionTitle: 'Connection settings',
-      addressLabel: 'Server address',
-      connectButton: 'Connect',
-      connectingButton: 'Connecting',
-      identityLabel: 'Identity',
-      loginButton: 'Sign in to node',
-      ownerKeyLabel: 'Node key',
-      accountLabel: 'Account',
-      ownerKeyPlaceholder: 'For owner/recovery admin use only, do not share with regular members',
-      memberUsernamePlaceholder: 'Enter server member account',
-      passwordPlaceholder: 'Password',
-      loggedInAs: 'Logged in: {username} / {role}'
-    },
-    vault: {
-      sectionTitle: 'Vaults',
-      refreshTitle: 'Refresh',
-      addRootTitle: 'Add asset path (grouping layer)',
-      rootButton: 'Asset path',
-      createButton: 'New vault',
-      rootNamePlaceholder: 'Display name (e.g. Project Library, leave blank to use folder name)',
-      rootPathPlaceholder: 'Server path (required, e.g. /volume1/UEAssets/Project)',
-      creating: 'Creating...',
-      create: 'Create',
-      cancel: 'Cancel',
-      rootHint:
-        "Asset paths are a grouping layer; the folder will be created automatically if it doesn't exist. Vaults can be reassigned to a different group at any time without moving any files.",
-      namePlaceholder: 'Vault name (required)',
-      pathPlaceholder: 'Path (optional, leave blank to use the default path)',
-      emptyConnect: 'Connect to the server first to view vaults',
-      loading: 'Loading...',
-      empty: 'No vaults yet',
-      createFirst: 'Create first vault',
-      renameNamePlaceholder: 'Asset path name',
-      save: 'Save',
-      renameTitle: 'Rename',
-      remove: 'Remove',
-      removeBlockedTitle: 'Move vaults out of this path first',
-      removeTitle: 'Remove asset path',
-      changeRootTitle: 'Change asset path (no files are moved)',
-      byPathOption: '(Assigned by path)',
-      deleteTitle: 'Delete vault',
-      delete: 'Delete',
-      removeRootConfirm:
-        'Remove asset path "{name}"? The folder on disk is kept; it is no longer used as a group.'
-    },
-    member: {
-      sectionTitle: 'Members',
-      refreshTitle: 'Refresh',
-      usernamePlaceholder: 'Member account',
-      passwordPlaceholder: 'Initial password',
-      roleMember: 'Member',
-      roleAdmin: 'Node admin',
-      saving: 'Saving...',
-      add: 'Add member',
-      loading: 'Loading...',
-      empty: 'No members yet'
-    },
-    toast: {
-      rootPathRequired: 'Enter the server asset path',
-      rootHasVaults: 'Move {count} vault(s) out of this path first',
-      updateAdminRequired: 'Use a node administrator account to check for updates',
-      updateRestarting: 'Update complete; the server is restarting',
-      vaultCreated: 'Vault “{name}” created',
-      serverUrlRequired: 'Enter the server address first',
-      vaultNameRequired: 'Enter a vault name',
-      vaultPathRequired: 'Choose an asset path',
-      nameRequired: 'Name cannot be empty',
-      memberCredentialsRequired: 'Enter the member username and password',
-      memberSaveFailed: 'Could not save the member',
-      memberSaved: 'Member saved',
-      operationFailed: 'Operation failed',
-      rootCreated: 'Asset path created',
-      renamed: 'Renamed',
-      rootRemoved: 'Asset path removed',
-      rootChanged: 'Group changed',
-      rootReset: 'Group reset to follow the path',
-      rootChangeFailed: 'Could not change the group',
-      vaultDeleted: 'Vault "{name}" deleted',
-      deleteFailed: 'Delete failed'
-    }
-  },
   aigcImagePanel: {
     access: {
       noImageModel:
@@ -6162,18 +6061,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     },
     remote: {
       selectVaultLabel: 'Select vault',
-      createInRootTitle: 'Create a new vault under this asset path',
-      createButtonShort: 'New',
-      emptyGroupHint: 'No vaults under this path yet, click to create one',
-      deleteVaultTitle: 'Delete this vault from the server',
-      createOnServerButton: 'Create on server',
-      createVaultLabel: 'New vault',
-      namePlaceholder: 'Enter a new vault name...',
-      rootSelectTitle: 'Select the asset path this new vault belongs to',
-      pathPlaceholder: 'Server path (optional, e.g. /volume1/project-assets/vault-name)',
-      submitCreateButton: 'Create',
-      noVaultsHint: 'No vaults on the server yet, click the button above to create one',
-      ungroupedLabel: 'Ungrouped'
+      noVaultsHint: 'No vaults on the server yet, click the button above to create one'
     },
     footer: {
       cancelButton: 'Cancel',
@@ -6184,18 +6072,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       nameRequired: 'Please enter a vault name',
       nameTooShort: 'Vault name must be at least 2 characters',
       nameInvalidChars: 'Vault name cannot contain special characters {chars}',
-      nameInvalidCharsShort: 'Name cannot contain special characters {chars}',
       selectPathFailed: 'Failed to select path',
       networkPathRequired: 'Please enter a network path',
       networkPathFormat: 'Network path should start with {prefix}',
       browsePathFormat: 'Shared browse path should be a UNC or absolute path',
       connectFailed: 'Connection failed',
       connectFailedCheckAddress: 'Connection failed, please check the address',
-      createFailed: 'Creation failed',
-      createFailedCheckServer: 'Creation failed, please check the server status',
-      selectRootPath: 'Please select an asset path',
-      deleteFailed: 'Deletion failed',
-      deleteFailedCheckServer: 'Deletion failed, please check the server status',
       createVaultFailed: 'Failed to create vault',
       nameAlreadyExists: 'Name "{name}" already exists, please use another name'
     },
@@ -6203,20 +6085,11 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       selectPathTitle: 'Select vault storage location',
       selectPathButton: 'Select this location'
     },
-    confirm: {
-      deleteWithApiKey:
-        'Delete vault "{name}" from the server? An admin key is set, so the files on the server will be deleted too.',
-      deleteWithoutApiKey:
-        'Delete vault "{name}" from the server? Only the vault record is removed; the files on the server are kept.'
-    },
     toast: {
       nodeClaimed: 'Asset node claimed',
-      remoteVaultCreated: 'Vault "{name}" created on the server',
       connectedTo: 'Connected to {name}',
       syncingAssetData: 'Syncing asset data...',
-      preparingSync: 'Preparing to sync network assets...',
-      deletedWithPhysicalFiles: 'Vault "{name}" deleted from the server (including physical files)',
-      deregistered: 'Vault "{name}" deregistered from the server'
+      preparingSync: 'Preparing to sync network assets...'
     }
   },
   materialRenderer: {
@@ -8954,15 +8827,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       downloadError: 'Download error'
     }
   },
-  profileAssetSettings: {
-    serverGroup: {
-      title: 'Server'
-    },
-    serverManagement: {
-      title: 'Server Management',
-      desc: 'Manage network vault server connections.'
-    }
-  },
+  profileAssetSettings: {},
   assetFilterBar: {
     /** Hides dependency assets, leaving only the ones picked at import time */
     mainAssetsOnly: 'Main assets only',

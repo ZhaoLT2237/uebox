@@ -1949,15 +1949,6 @@ declare global {
     startNativeFileDrag: (filePath: string) => Promise<{ success: boolean; data?: boolean }>
     /** 删除本地文件 */
     deleteFile: (filePath: string) => Promise<{ success: boolean; error?: string }>
-    importSingleFile: (
-      filePath: string,
-      targetFolderKey: string
-    ) => Promise<{
-      success: boolean
-      fileExtension?: string
-      assetKey?: string
-      folderKey?: string
-    }>
     invoke: (channel: string, ...args: any[]) => Promise<any>
     /** 蓝图包 / 材质包（保管库里的 .ueblueprint / .uematerial 目录） */
     libraryPackage: {

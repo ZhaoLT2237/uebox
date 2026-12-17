@@ -219,12 +219,6 @@ const SHOTS = Object.freeze([
     prepareSettle: 1500,
     caption: '3D 查看器：线框模式'
   },
-  {
-    id: 'server-management',
-    page: 'guide/asset-server',
-    route: '/server-management',
-    caption: '资产节点管理'
-  },
 
   // ── 设置各页 ──
   ...[

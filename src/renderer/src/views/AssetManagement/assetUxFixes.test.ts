@@ -144,48 +144,6 @@ describe('资产列表空白处右键', () => {
   })
 })
 
-describe('服务器资产库删除', () => {
-  const setup = (apiKey: string): Record<string, ReturnType<typeof vi.fn>> => {
-    const confirmDialog = vi.fn()
-    const fetchMock = vi.fn(async () => ({ json: async () => ({ success: true }) }))
-    vi.stubGlobal('fetch', fetchMock)
-    const { handleDeleteVault } = handlers(
-      'views/ServerManagement/index.vue',
-      ['handleDeleteVault', 'deleteVault'],
-      {
-        t: (key: string, params?: Record<string, unknown>) =>
-          params ? `${key}:${JSON.stringify(params)}` : key,
-        confirmDialog,
-        serverApiKey: ref(apiKey),
-        getServerUrl: () => 'http://srv',
-        getAuthHeaders: () => ({}),
-        deletingVaultId: ref(null),
-        message: { success: vi.fn(), error: vi.fn() },
-        loadVaultList: vi.fn()
-      }
-    )
-    handleDeleteVault({ vaultId: 'v1', name: 'Props' })
-    return { confirmDialog, fetchMock }
-  }
-
-  it('先确认再删，正文写库名，并按是否填了管理员密钥说明服务器文件的去留', async () => {
-    const { confirmDialog, fetchMock } = setup('')
-    expect(fetchMock).not.toHaveBeenCalled()
-    const options = confirmDialog.mock.calls[0][0]
-    expect(options.danger).toBe(true)
-    expect(options.content).toContain('createVaultModal.confirm.deleteWithoutApiKey')
-    expect(options.content).toContain('Props')
-    await options.onOk()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-
-    const withKey = setup('admin-key')
-    expect(withKey.confirmDialog.mock.calls[0][0].content).toContain(
-      'createVaultModal.confirm.deleteWithApiKey'
-    )
-    vi.unstubAllGlobals()
-  })
-})
-
 describe('依赖图跟随主题', () => {
   it('换主题后用新 token 刷新节点文字、默认连线和各条边的颜色', () => {
     let tokens: Record<string, string> = {

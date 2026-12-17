@@ -227,16 +227,6 @@
       "bytes": 56735
     },
     {
-      "id": "server-management",
-      "page": "guide/asset-server",
-      "route": "/server-management",
-      "caption": "资产节点管理",
-      "ok": true,
-      "width": 1600,
-      "height": 1000,
-      "bytes": 81455
-    },
-    {
       "id": "settings-about",
       "page": "guide/settings",
       "route": "/preferences?tab=about",

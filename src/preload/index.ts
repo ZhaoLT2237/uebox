@@ -92,10 +92,10 @@ vault:switched`
 )
 
 const GENERIC_INVOKE_CHANNELS = new Set(
-  `aigc:findModelByTaskId aigc:getReferenceLibraryAssets aigc:save3DModelFromUrls app:getHostname assets:saveImageToLibrary
+  `aigc:findModelByTaskId aigc:getReferenceLibraryAssets aigc:save3DModelFromUrls app:getHostname
 dialog:showOpenDialog file:execute fs:copyDir fs:ensureDir fs:exists fs:writeFile
 networkVault:connect networkVault:saveCredentials networkVault:testAccess
-networkVaultV2:batch networkVaultV2:connectRemoteVault networkVaultV2:createRemoteVault networkVaultV2:deleteAsset networkVaultV2:deleteFolder networkVaultV2:deleteRemoteVault networkVaultV2:getConnectionStatus networkVaultV2:getDeletedAssets networkVaultV2:getRole networkVaultV2:getServerAccess networkVaultV2:getThumbnailBackupStatus networkVaultV2:listRemoteRoots networkVaultV2:listRemoteVaults networkVaultV2:pullSync networkVaultV2:purgeAsset networkVaultV2:restoreAsset networkVaultV2:restoreThumbnailBackup networkVaultV2:rotateServerAccess networkVaultV2:scan networkVaultV2:setRemoteVaultApiKey networkVaultV2:setShareWritePublish networkVaultV2:syncThumbnailBackup
+networkVaultV2:batch networkVaultV2:connectRemoteVault networkVaultV2:deleteAsset networkVaultV2:deleteFolder networkVaultV2:getConnectionStatus networkVaultV2:getDeletedAssets networkVaultV2:getRole networkVaultV2:getServerAccess networkVaultV2:getThumbnailBackupStatus networkVaultV2:listRemoteVaults networkVaultV2:pullSync networkVaultV2:purgeAsset networkVaultV2:restoreAsset networkVaultV2:restoreThumbnailBackup networkVaultV2:rotateServerAccess networkVaultV2:scan networkVaultV2:setRemoteVaultApiKey networkVaultV2:setShareWritePublish networkVaultV2:syncThumbnailBackup
 shell:openPath shell:openSkillsDir shell:openUproject shell:showItemInFolder
 vault:cleanThumbnailCache vault:create vault:delete vault:getAll vault:getCurrentPath vault:getStats vault:move vault:rename vault:switch vault:updateBrowsePath vault:updateIcon vault:updateNetworkPath vault:validatePath`
     .trim()
@@ -984,8 +984,6 @@ const api = {
   getFileStats: (filePath: string) => ipcRenderer.invoke('fs:getFileStats', filePath),
   startNativeFileDrag: (filePath: string) => ipcRenderer.invoke('fs:startNativeFileDrag', filePath),
   deleteFile: (filePath: string) => ipcRenderer.invoke('fs:deleteFile', filePath),
-  importSingleFile: (filePath: string, targetFolderKey: string) =>
-    ipcRenderer.invoke('asset:importSingleFile', filePath, targetFolderKey),
 
   // 拖拽移动API
   dragMove: {

@@ -3894,8 +3894,6 @@ export default {
       selectAppSuccess: '设置成功',
       selectAppFailed: '选择应用失败',
       clearAppSuccess: '已恢复默认',
-      updateKeyRequired: '请先填写 API 密钥',
-      updateRestarting: '更新完成，服务器即将重启',
       defaultAppLabel: '默认 (Default)',
       categories: {
         image: '图片 (Image)',
@@ -5001,104 +4999,6 @@ export default {
       pending: '未验收'
     }
   },
-  serverManagement: {
-    header: {
-      title: '资产节点管理'
-    },
-    status: {
-      connected: '已连接',
-      connecting: '连接中...',
-      error: '连接失败',
-      idle: '未连接'
-    },
-    tabs: {
-      server: '节点与 Vault'
-    },
-    auth: {
-      memberMode: '成员账号',
-      ownerMode: '所有者 KEY'
-    },
-    connection: {
-      sectionTitle: '连接配置',
-      addressLabel: '服务器地址',
-      connectButton: '连接',
-      connectingButton: '连接中',
-      identityLabel: '身份',
-      loginButton: '登录节点',
-      ownerKeyLabel: '节点 KEY',
-      accountLabel: '账号',
-      ownerKeyPlaceholder: '供所有者登录或恢复管理使用，请勿提供给普通成员',
-      memberUsernamePlaceholder: '输入节点成员账号',
-      passwordPlaceholder: '密码',
-      loggedInAs: '已登录：{username} / {role}'
-    },
-    vault: {
-      sectionTitle: '资产库',
-      refreshTitle: '刷新',
-      addRootTitle: '新增资产路径（分组层）',
-      rootButton: '资产路径',
-      createButton: '新建资产库',
-      rootNamePlaceholder: '显示名称（如 项目库，留空取目录名）',
-      rootPathPlaceholder: '服务器路径（必填，如 /volume1/UE资产库/Project）',
-      creating: '创建中...',
-      create: '创建',
-      cancel: '取消',
-      rootHint:
-        '资产路径是分组层，目录不存在会自动创建。资产库归到哪个分组可随时调整，不会移动任何文件。',
-      namePlaceholder: '资产库名称（必填）',
-      pathPlaceholder: '路径（可选，留空使用默认路径）',
-      emptyConnect: '请先连接服务器以查看资产库',
-      loading: '加载中...',
-      empty: '暂无资产库',
-      createFirst: '创建第一个资产库',
-      renameNamePlaceholder: '资产路径名称',
-      save: '保存',
-      renameTitle: '重命名',
-      remove: '移除',
-      removeBlockedTitle: '请先移出该路径下的资产库',
-      removeTitle: '移除资产路径',
-      changeRootTitle: '变更所属资产路径（不移动文件）',
-      byPathOption: '（按路径归属）',
-      deleteTitle: '删除资产库',
-      delete: '删除',
-      removeRootConfirm: '确定移除资产路径「{name}」吗？磁盘上的目录不会被删除，仅不再作为分组。'
-    },
-    member: {
-      sectionTitle: '成员',
-      refreshTitle: '刷新',
-      usernamePlaceholder: '成员账号',
-      passwordPlaceholder: '初始密码',
-      roleMember: '成员',
-      roleAdmin: '节点管理员',
-      saving: '保存中...',
-      add: '添加成员',
-      loading: '加载中...',
-      empty: '暂无成员'
-    },
-    toast: {
-      rootPathRequired: '请输入服务器上的资产路径',
-      rootHasVaults: '该路径下还有 {count} 个资产库，请先移出',
-      updateAdminRequired: '请以节点管理员身份检查更新',
-      updateRestarting: '更新完成，服务器即将重启',
-      vaultCreated: '资产库“{name}”已创建',
-      serverUrlRequired: '请先输入服务器地址',
-      vaultNameRequired: '请输入资产库名称',
-      vaultPathRequired: '请选择资产路径',
-      nameRequired: '名称不能为空',
-      memberCredentialsRequired: '请输入成员账号和密码',
-      memberSaveFailed: '成员保存失败',
-      memberSaved: '成员已保存',
-      operationFailed: '操作失败',
-      rootCreated: '资产路径已创建',
-      renamed: '已重命名',
-      rootRemoved: '资产路径已移除',
-      rootChanged: '归属已变更',
-      rootReset: '已恢复为按路径归属',
-      rootChangeFailed: '变更失败',
-      vaultDeleted: '资产库「{name}」已删除',
-      deleteFailed: '删除失败'
-    }
-  },
   aigcImagePanel: {
     access: {
       noImageModel:
@@ -5993,18 +5893,7 @@ export default {
     },
     remote: {
       selectVaultLabel: '选择资产库',
-      createInRootTitle: '在此资产路径下新建资产库',
-      createButtonShort: '新建',
-      emptyGroupHint: '该路径下暂无资产库，点击此处新建',
-      deleteVaultTitle: '从服务器删除此资产库',
-      createOnServerButton: '在服务器上新建',
-      createVaultLabel: '新建资产库',
-      namePlaceholder: '输入新资产库名称...',
-      rootSelectTitle: '选择新资产库归属的资产路径',
-      pathPlaceholder: '服务器路径（可选，如 /volume1/项目资产/库名）',
-      submitCreateButton: '创建',
-      noVaultsHint: '服务器上暂无资产库，点击上方按钮即可创建',
-      ungroupedLabel: '未分组'
+      noVaultsHint: '服务器上暂无资产库，点击上方按钮即可创建'
     },
     footer: {
       cancelButton: '取消',
@@ -6015,18 +5904,12 @@ export default {
       nameRequired: '请输入资产库名称',
       nameTooShort: '资产库名称至少需要2个字符',
       nameInvalidChars: '资产库名称不能包含特殊字符 {chars}',
-      nameInvalidCharsShort: '名称不能包含特殊字符 {chars}',
       selectPathFailed: '选择路径失败',
       networkPathRequired: '请输入网络路径',
       networkPathFormat: '网络路径需以 {prefix} 开头',
       browsePathFormat: '共享浏览路径需为 UNC 或绝对路径',
       connectFailed: '连接失败',
       connectFailedCheckAddress: '连接失败，请检查地址是否正确',
-      createFailed: '创建失败',
-      createFailedCheckServer: '创建失败，请检查服务器状态',
-      selectRootPath: '请选择资产路径',
-      deleteFailed: '删除失败',
-      deleteFailedCheckServer: '删除失败，请检查服务器状态',
       createVaultFailed: '创建资产库失败',
       nameAlreadyExists: '名称 "{name}" 已存在，请使用其他名称'
     },
@@ -6034,20 +5917,11 @@ export default {
       selectPathTitle: '选择资产库存储位置',
       selectPathButton: '选择此位置'
     },
-    confirm: {
-      deleteWithApiKey:
-        '确定要从服务器删除资产库「{name}」吗？已填写管理员密钥，服务器上的文件将一并删除。',
-      deleteWithoutApiKey:
-        '确定要从服务器删除资产库「{name}」吗？仅移除服务器上的资产库记录，服务器上的文件保留。'
-    },
     toast: {
       nodeClaimed: '资产节点已认领',
-      remoteVaultCreated: '资产库“{name}”已创建',
       connectedTo: '已连接到 {name}',
       syncingAssetData: '正在同步资产…',
-      preparingSync: '正在准备同步…',
-      deletedWithPhysicalFiles: '已从服务器删除资产库「{name}」（含物理文件）',
-      deregistered: '已从服务器注销资产库「{name}」'
+      preparingSync: '正在准备同步…'
     }
   },
   materialRenderer: {
@@ -8765,15 +8639,7 @@ export default {
       downloadError: '下载出错'
     }
   },
-  profileAssetSettings: {
-    serverGroup: {
-      title: '服务器'
-    },
-    serverManagement: {
-      title: '服务器管理',
-      desc: '管理网络资产库的服务器连接'
-    }
-  },
+  profileAssetSettings: {},
   /**
    * 团队工程（版本控制与资产协作）。文案逐字照界面方案 vcs-collab-uiux.zh.md；
    * 这一段受方案 0.4 的禁用词表约束，门禁见 views/AssetManagement/team/teamCopy.test.ts。

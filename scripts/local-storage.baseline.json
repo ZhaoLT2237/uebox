@@ -55,10 +55,6 @@
     "category": "ui",
     "why": "缩略图显示尺寸。"
   },
-  "assetManagement.serverAddress": {
-    "category": "ui",
-    "why": "网络保管库服务端地址，是配置不是凭据。"
-  },
   "assetManagement.showAssetVersion": {
     "category": "ui",
     "why": "资产卡片是否显示引擎版本角标的界面偏好。"

@@ -370,150 +370,36 @@
                 <div v-if="errors.browsePath" class="error-message">{{ errors.browsePath }}</div>
               </div>
 
-              <!-- 远程 Vault 列表（1.0.56+ 按资产路径分组；旧服务端平铺） -->
-              <div
-                v-if="remoteVaults.length > 0 || remoteRoots.length > 0"
-                class="remote-vault-list"
-              >
+              <!-- 远程 Vault 列表 -->
+              <div v-if="remoteVaults.length > 0" class="remote-vault-list">
                 <label class="form-label">{{
                   $t('createVaultModal.remote.selectVaultLabel')
                 }}</label>
                 <div
-                  v-for="group in groupedRemoteVaults"
-                  :key="group.path || '__flat__'"
-                  class="rvault-group"
-                  :class="{ grouped: !!group.name }"
+                  v-for="vault in remoteVaults"
+                  :key="vault.vaultId"
+                  class="remote-vault-card"
+                  :class="{ selected: selectedRemoteVault?.vaultId === vault.vaultId }"
+                  @click="selectedRemoteVault = vault"
                 >
-                  <div v-if="group.name" class="rvault-group-header">
-                    <PhFolderOpen class="rvault-group-icon" />
-                    <span class="rvault-group-name">{{ group.name }}</span>
-                    <span class="rvault-group-path">{{ group.path }}</span>
-                    <button
-                      v-if="group.path"
-                      class="rvault-group-add"
-                      :title="$t('createVaultModal.remote.createInRootTitle')"
-                      @click.stop="startCreateInRoot(group.path)"
-                    >
-                      <PhPlus />
-                      {{ $t('createVaultModal.remote.createButtonShort') }}
-                    </button>
-                  </div>
-                  <div
-                    v-if="group.name && group.vaults.length === 0"
-                    class="rvault-group-empty"
-                    @click="group.path && startCreateInRoot(group.path)"
-                  >
-                    {{ $t('createVaultModal.remote.emptyGroupHint') }}
-                  </div>
-                  <div
-                    v-for="vault in group.vaults"
-                    :key="vault.vaultId"
-                    class="remote-vault-card"
-                    :class="{ selected: selectedRemoteVault?.vaultId === vault.vaultId }"
-                    @click="selectedRemoteVault = vault"
-                  >
-                    <div class="rvault-info">
-                      <PhDatabase class="rvault-icon" />
-                      <div class="rvault-details">
-                        <div class="rvault-name">{{ vault.name }}</div>
-                        <div class="rvault-path">{{ vault.networkPath }}</div>
-                      </div>
-                    </div>
-                    <div class="rvault-actions">
-                      <button
-                        class="rvault-delete-btn"
-                        :title="$t('createVaultModal.remote.deleteVaultTitle')"
-                        @click.stop="handleRemoteDelete(vault)"
-                      >
-                        <PhTrash />
-                      </button>
-                      <PhCheckCircle
-                        v-if="selectedRemoteVault?.vaultId === vault.vaultId"
-                        class="rvault-check"
-                      />
+                  <div class="rvault-info">
+                    <PhDatabase class="rvault-icon" />
+                    <div class="rvault-details">
+                      <div class="rvault-name">{{ vault.name }}</div>
+                      <div class="rvault-path">{{ vault.networkPath }}</div>
                     </div>
                   </div>
-                </div>
-              </div>
-
-              <!-- 在服务器上新建资产库 -->
-              <div v-if="nasConnected" class="remote-create-section">
-                <div v-if="!showRemoteCreateForm" class="remote-create-trigger">
-                  <button class="remote-create-btn" @click="showRemoteCreateForm = true">
-                    <PhPlus />
-                    <span>{{ $t('createVaultModal.remote.createOnServerButton') }}</span>
-                  </button>
-                </div>
-                <div v-else class="remote-create-form">
-                  <label class="form-label">{{
-                    $t('createVaultModal.remote.createVaultLabel')
-                  }}</label>
-                  <div class="nas-connect-row remote-create-row">
-                    <div class="remote-create-inputs">
-                      <div class="input-wrapper nas-input-wrapper">
-                        <input
-                          v-model="remoteCreateName"
-                          type="text"
-                          :placeholder="$t('createVaultModal.remote.namePlaceholder')"
-                          class="glass-input"
-                          :class="{ 'has-error': remoteCreateError }"
-                          @input="remoteCreateError = ''"
-                          @keydown.enter="handleRemoteCreate"
-                        />
-                        <PhDatabase class="input-icon" />
-                      </div>
-                      <!-- 1.0.56+：从已配置的资产路径中选择归属；旧服务端保留自由路径输入 -->
-                      <div v-if="remoteRoots.length > 0" class="input-wrapper nas-input-wrapper">
-                        <select
-                          v-model="remoteCreateRootPath"
-                          class="glass-input root-select"
-                          :title="$t('createVaultModal.remote.rootSelectTitle')"
-                          @change="remoteCreateError = ''"
-                        >
-                          <option v-for="root in remoteRoots" :key="root.path" :value="root.path">
-                            {{ root.name }}（{{ root.path }}）
-                          </option>
-                        </select>
-                      </div>
-                      <div v-else class="input-wrapper nas-input-wrapper">
-                        <input
-                          v-model="remoteCreatePath"
-                          type="text"
-                          :placeholder="$t('createVaultModal.remote.pathPlaceholder')"
-                          class="glass-input"
-                          :class="{ 'has-error': remoteCreateError }"
-                          @input="remoteCreateError = ''"
-                          @keydown.enter="handleRemoteCreate"
-                        />
-                        <PhFolderOpen class="input-icon" />
-                      </div>
-                    </div>
-                    <button
-                      class="nas-connect-btn"
-                      :disabled="!remoteCreateName.trim() || remoteCreating"
-                      @click="handleRemoteCreate"
-                    >
-                      <PhCircleNotch v-if="remoteCreating" class="icon-spin" />
-                      <span v-else>{{ $t('createVaultModal.remote.submitCreateButton') }}</span>
-                    </button>
-                    <button class="remote-cancel-btn" @click="showRemoteCreateForm = false">
-                      <PhX />
-                    </button>
+                  <div class="rvault-actions">
+                    <PhCheckCircle
+                      v-if="selectedRemoteVault?.vaultId === vault.vaultId"
+                      class="rvault-check"
+                    />
                   </div>
-                  <div v-if="remoteCreateError" class="error-message">{{ remoteCreateError }}</div>
                 </div>
               </div>
 
               <!-- 连接成功但无 vault -->
-              <div
-                v-if="
-                  nasConnected &&
-                  remoteVaults.length === 0 &&
-                  remoteRoots.length === 0 &&
-                  !showRemoteCreateForm
-                "
-                class="nas-empty-hint"
-              >
+              <div v-if="nasConnected && remoteVaults.length === 0" class="nas-empty-hint">
                 <span>{{ $t('createVaultModal.remote.noVaultsHint') }}</span>
               </div>
             </template>
@@ -573,8 +459,6 @@ import {
   PhFolderOpen,
   PhHardDrives,
   PhLink,
-  PhPlus,
-  PhTrash,
   PhUsersThree,
   PhWarning,
   PhX,
@@ -658,49 +542,11 @@ interface RemoteVaultInfo {
   name: string
   networkPath: string
   permission?: string
-  /** 所属资产根路径（1.0.56+ 服务端提供；旧服务端为 undefined） */
-  rootPath?: string | null
-}
-/** 资产根路径（服务器 → 资产路径 → 资产库 中间层） */
-interface RemoteRootInfo {
-  name: string
-  path: string
-  vaultCount: number
 }
 const remoteVaults = ref<RemoteVaultInfo[]>([])
 const selectedRemoteVault = ref<RemoteVaultInfo | null>(null)
-const remoteRoots = ref<RemoteRootInfo[]>([])
 
-/** 库列表按资产路径分组；旧服务端（无 roots）时返回单个无名分组，模板按平铺渲染 */
-const groupedRemoteVaults = computed<
-  Array<{ name: string; path: string; vaults: RemoteVaultInfo[] }>
->(() => {
-  if (remoteRoots.value.length === 0) {
-    return [{ name: '', path: '', vaults: remoteVaults.value }]
-  }
-  const groups = remoteRoots.value.map((root) => ({
-    name: root.name,
-    path: root.path,
-    vaults: remoteVaults.value.filter((v) => v.rootPath === root.path)
-  }))
-  const ungrouped = remoteVaults.value.filter(
-    (v) => !v.rootPath || !remoteRoots.value.some((r) => r.path === v.rootPath)
-  )
-  if (ungrouped.length > 0) {
-    groups.push({ name: t('createVaultModal.remote.ungroupedLabel'), path: '', vaults: ungrouped })
-  }
-  // 空分组也保留：让用户看到"这个资产路径下还没有库"，并可直接在其下新建
-  return groups
-})
-
-// 远程创建资产库
 const showAdvanced = ref(false)
-const showRemoteCreateForm = ref(false)
-const remoteCreateName = ref('')
-const remoteCreatePath = ref('')
-const remoteCreateRootPath = ref('')
-const remoteCreating = ref(false)
-const remoteCreateError = ref('')
 
 // 表单数据
 const formData = reactive<
@@ -747,7 +593,6 @@ watch(
     networkStatus.value = null
     nasError.value = ''
     remoteVaults.value = []
-    remoteRoots.value = []
     selectedRemoteVault.value = null
     nasConnected.value = false
     if (formData.vaultType === VaultType.REFERENCE) {
@@ -964,7 +809,6 @@ const handleNasConnect = async (): Promise<void> => {
   nasError.value = ''
   nasConnecting.value = true
   remoteVaults.value = []
-  remoteRoots.value = []
   selectedRemoteVault.value = null
   nasConnected.value = false
 
@@ -978,17 +822,6 @@ const handleNasConnect = async (): Promise<void> => {
     if (result.success) {
       remoteVaults.value = result.data || []
       nasConnected.value = true
-
-      // 拉取资产根路径（旧服务端返回空数组 → 平铺模式）
-      try {
-        const rootsResult = await window.api.invoke('networkVaultV2:listRemoteRoots', url)
-        remoteRoots.value = rootsResult.success ? rootsResult.data || [] : []
-      } catch {
-        remoteRoots.value = []
-      }
-      if (remoteRoots.value.length > 0 && !remoteCreateRootPath.value) {
-        remoteCreateRootPath.value = remoteRoots.value[0].path
-      }
 
       // 如果只有一个 vault，自动选中并填入名称
       if (remoteVaults.value.length === 1) {
@@ -1005,129 +838,6 @@ const handleNasConnect = async (): Promise<void> => {
       err instanceof Error ? err.message : t('createVaultModal.errors.connectFailedCheckAddress')
   } finally {
     nasConnecting.value = false
-  }
-}
-
-/**
- * 从某个资产路径的分组头发起新建：预选该根路径并展开表单，
- * 避免用户在 A 组下点新建、表单却停留在 B 组的默认值上。
- */
-const startCreateInRoot = (rootPath: string): void => {
-  remoteCreateRootPath.value = rootPath
-  remoteCreateError.value = ''
-  showRemoteCreateForm.value = true
-}
-
-/**
- * 在远程资产服务器上创建新的 Vault
- */
-const handleRemoteCreate = async (): Promise<void> => {
-  const name = remoteCreateName.value.trim()
-  const vaultPath = remoteCreatePath.value.trim()
-  if (!name) return
-
-  // 检查特殊字符
-  const invalidChars = /[<>:"/\\|?*]/
-  if (invalidChars.test(name)) {
-    remoteCreateError.value = t('createVaultModal.errors.nameInvalidCharsShort', {
-      chars: VAULT_NAME_INVALID_CHARS
-    })
-    return
-  }
-
-  remoteCreating.value = true
-  remoteCreateError.value = ''
-
-  // 服务端有资产路径中间层时，必须归属到某个根之下（防止误建到默认路径造成嵌套）
-  if (remoteRoots.value.length > 0 && !remoteCreateRootPath.value) {
-    remoteCreateError.value = t('createVaultModal.errors.selectRootPath')
-    return
-  }
-
-  try {
-    const result = await window.api.invoke(
-      'networkVaultV2:createRemoteVault',
-      nasServerUrl.value.trim(),
-      name,
-      nasApiKey.value || undefined,
-      remoteRoots.value.length > 0 ? undefined : vaultPath || undefined,
-      remoteRoots.value.length > 0 ? remoteCreateRootPath.value : undefined
-    )
-
-    if (result.success) {
-      message.success(t('createVaultModal.toast.remoteVaultCreated', { name }))
-
-      // 重新拉取列表
-      await handleNasConnect()
-
-      // 自动选中新创建的 vault
-      const newVault = remoteVaults.value.find((v) => v.name === name)
-      if (newVault) {
-        selectedRemoteVault.value = newVault
-        if (!formData.name.trim()) {
-          formData.name = name
-        }
-      }
-
-      // 重置创建表单（保留已选资产路径，方便连续在同一路径下建多个库）
-      showRemoteCreateForm.value = false
-      remoteCreateName.value = ''
-      remoteCreatePath.value = ''
-    } else {
-      remoteCreateError.value = result.error || t('createVaultModal.errors.createFailed')
-    }
-  } catch (err) {
-    remoteCreateError.value =
-      err instanceof Error ? err.message : t('createVaultModal.errors.createFailedCheckServer')
-  } finally {
-    remoteCreating.value = false
-  }
-}
-
-/**
- * 删除远程资产服务器上的 Vault
- */
-const handleRemoteDelete = async (vault: RemoteVaultInfo): Promise<void> => {
-  // 获取 API Key（优先使用当前输入，其次使用设置页保存的）
-  const apiKey =
-    nasApiKey.value?.trim() || secureStorage.getItem('assetManagement.serverApiKey') || ''
-  const hasApiKey = !!apiKey
-
-  const confirmMsg = hasApiKey
-    ? t('createVaultModal.confirm.deleteWithApiKey', { name: vault.name })
-    : t('createVaultModal.confirm.deleteWithoutApiKey', { name: vault.name })
-
-  if (!window.confirm(confirmMsg)) return
-
-  try {
-    const result = await window.api.invoke(
-      'networkVaultV2:deleteRemoteVault',
-      nasServerUrl.value.trim(),
-      vault.vaultId,
-      apiKey || undefined
-    )
-
-    if (result.success) {
-      const physicalDeleted = result.data?.physicalDelete
-      const msg = physicalDeleted
-        ? t('createVaultModal.toast.deletedWithPhysicalFiles', { name: vault.name })
-        : t('createVaultModal.toast.deregistered', { name: vault.name })
-      message.success(msg)
-
-      // 如果删除的是当前选中的，清除选中
-      if (selectedRemoteVault.value?.vaultId === vault.vaultId) {
-        selectedRemoteVault.value = null
-      }
-
-      // 重新拉取列表
-      await handleNasConnect()
-    } else {
-      message.error(result.error || t('createVaultModal.errors.deleteFailed'))
-    }
-  } catch (err) {
-    message.error(
-      err instanceof Error ? err.message : t('createVaultModal.errors.deleteFailedCheckServer')
-    )
   }
 }
 
@@ -1170,14 +880,8 @@ const resetForm = (): void => {
   nasApiKey.value = ''
   nasError.value = ''
   remoteVaults.value = []
-  remoteRoots.value = []
   selectedRemoteVault.value = null
   nasConnected.value = false
-  showRemoteCreateForm.value = false
-  remoteCreateName.value = ''
-  remoteCreatePath.value = ''
-  remoteCreateRootPath.value = ''
-  remoteCreateError.value = ''
 }
 
 /**
@@ -1940,93 +1644,8 @@ const handleCreate = async (): Promise<void> => {
 }
 
 /* 资产路径分组（服务器 → 资产路径 → 资产库） */
-.rvault-group {
-  &:not(:first-of-type) {
-    margin-top: 10px;
-  }
-
-  .rvault-group-header {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 4px 2px 6px;
-
-    .rvault-group-icon {
-      font-size: 12px;
-      color: var(--color-text-primary);
-      align-self: center;
-    }
-
-    .rvault-group-name {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--color-text-primary);
-    }
-
-    .rvault-group-path {
-      font-size: 11px;
-      color: var(--color-text-primary);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      flex: 1;
-    }
-
-    .rvault-group-add {
-      flex: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 10px;
-      font-size: 11px;
-      color: var(--color-text-primary);
-      background: var(--color-bg-surface-hover);
-      border: 1px solid var(--color-border-subtle);
-      border-radius: 6px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-
-      &:hover {
-        color: var(--color-text-primary);
-        background: var(--color-accent-bg);
-        border-color: var(--color-accent-border);
-      }
-    }
-  }
-
-  .rvault-group-empty {
-    padding: 8px 14px;
-    margin-bottom: 8px;
-    margin-left: 20px;
-    font-size: 12px;
-    color: var(--color-text-primary);
-    background: var(--color-bg-surface-hover);
-    border: 1px dashed var(--color-border-subtle);
-    border-radius: 10px;
-    cursor: pointer;
-    transition: all 0.15s ease;
-
-    &:hover {
-      color: var(--color-text-primary);
-      border-color: var(--color-accent-border);
-    }
-  }
-
-  /* 仅在真正分组时缩进；旧服务端平铺模式保持原样 */
-  &.grouped .remote-vault-card {
-    margin-left: 20px;
-  }
-}
 
 /* 新建时的资产路径下拉：保留原生箭头作为"可选择"的视觉提示 */
-select.root-select {
-  cursor: pointer;
-
-  option {
-    background: var(--color-bg-surface);
-    color: var(--color-text-primary);
-  }
-}
 
 .remote-vault-card {
   display: flex;
@@ -2091,32 +1710,6 @@ select.root-select {
     flex-shrink: 0;
   }
 
-  .rvault-delete-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    color: var(--color-text-secondary);
-    cursor: pointer;
-    transition: all 0.2s ease;
-    font-size: 13px;
-    opacity: 0;
-
-    &:hover {
-      background: var(--color-danger-bg);
-      border-color: var(--color-danger-border);
-      color: var(--color-danger-text);
-    }
-  }
-
-  &:hover .rvault-delete-btn {
-    opacity: 1;
-  }
-
   .rvault-check {
     color: var(--color-accent-text);
     font-size: 16px;
@@ -2156,75 +1749,5 @@ select.root-select {
   padding: 20px;
   color: var(--color-text-secondary);
   font-size: 13px;
-}
-
-.remote-create-section {
-  margin-top: 12px;
-}
-
-.remote-create-trigger {
-  display: flex;
-  justify-content: center;
-}
-
-.remote-create-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  background: var(--color-bg-surface-hover);
-  border: 1px dashed var(--color-accent-border);
-  border-radius: 8px;
-  color: var(--color-accent-text);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  width: 100%;
-  justify-content: center;
-
-  &:hover {
-    background: var(--color-accent-bg);
-    border-color: var(--color-accent-border);
-    color: var(--color-accent-text);
-  }
-}
-
-.remote-create-form {
-  .form-label {
-    margin-bottom: 8px;
-  }
-}
-
-.remote-create-row {
-  align-items: flex-start;
-}
-
-.remote-create-inputs {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.remote-cancel-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  background: var(--color-bg-surface-hover);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 10px;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-
-  &:hover {
-    background: var(--color-danger-bg);
-    border-color: var(--color-danger-border);
-    color: var(--color-danger-text);
-  }
 }
 </style>
